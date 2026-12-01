@@ -57,8 +57,12 @@ public sealed class ProjectRequiredSkillConfig : IEntityTypeConfiguration<Projec
     public void Configure(EntityTypeBuilder<ProjectRequiredSkill> builder)
     {
         builder.HasKey(x => new { x.ProjectId, x.SkillId });
+        builder.Property(x => x.RequiredYearsOfExperience).HasColumnType("decimal(3,1)");
         builder.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId);
         builder.HasOne(x => x.Skill).WithMany().HasForeignKey(x => x.SkillId);
+        builder.ToTable(t => t.HasCheckConstraint(
+            "CK_ProjectRequiredSkill_RequiredYears",
+            "[RequiredYearsOfExperience] IS NULL OR [RequiredYearsOfExperience] >= 0"));
     }
 }
 

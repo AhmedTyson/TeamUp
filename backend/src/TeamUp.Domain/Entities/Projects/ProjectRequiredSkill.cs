@@ -11,4 +11,5 @@ public class ProjectRequiredSkill : BaseEntity
     public bool IsMandatory { get; set; } = true;
     public Project Project { get; set; } = null!;
     public Skill Skill { get; set; } = null!;
+    public decimal? RequiredYearsOfExperience { get; set; }
 }

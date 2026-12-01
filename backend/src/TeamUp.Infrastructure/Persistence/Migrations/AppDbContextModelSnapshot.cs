@@ -936,6 +936,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsUnicode(false)
                     .HasColumnType("varchar(30)");
 
+                b.Property<decimal?>("RequiredYearsOfExperience")
+                    .HasColumnType("decimal(3,1)");
+
                 b.HasKey("ProjectId", "SkillId");
 
                 b.HasIndex("SkillId");
@@ -943,6 +946,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("ProjectRequiredSkill", t =>
                     {
                         t.HasCheckConstraint("CK_ProjectRequiredSkill_RequiredLevel", "[RequiredLevel] IN ('Beginner', 'Intermediate', 'Advanced')");
+
+                        t.HasCheckConstraint("CK_ProjectRequiredSkill_RequiredYears", "[RequiredYearsOfExperience] IS NULL OR [RequiredYearsOfExperience] >= 0");
                     });
             });
 

@@ -49,6 +49,7 @@ public static class SqliteDevSchemaPatcher
         ("Event", "IsPublic", "ALTER TABLE \"Event\" ADD COLUMN \"IsPublic\" INTEGER NOT NULL DEFAULT 1;"),
         ("Event", "MeetingUrl", "ALTER TABLE \"Event\" ADD COLUMN \"MeetingUrl\" TEXT NULL;"),
         ("Event", "OrganizationUnitId", "ALTER TABLE \"Event\" ADD COLUMN \"OrganizationUnitId\" INTEGER NULL;"),
+        ("ProjectRequiredSkill", "RequiredYearsOfExperience", "ALTER TABLE \"ProjectRequiredSkill\" ADD COLUMN \"RequiredYearsOfExperience\" REAL NULL;"),
     ];
 
     private static readonly string[] DdlCreateIfMissingStatements =

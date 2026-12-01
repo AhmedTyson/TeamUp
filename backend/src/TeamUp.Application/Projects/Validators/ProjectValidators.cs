@@ -48,6 +48,10 @@ public sealed class UpsertRequiredSkillRequestValidator : AbstractValidator<Upse
     {
         RuleFor(x => x.RequiredLevel)
             .IsInEnum().WithMessage("Invalid required proficiency level.");
+
+        RuleFor(x => x.RequiredYearsOfExperience)
+            .InclusiveBetween(0m, 50m).WithMessage("Required years of experience must be between 0 and 50.")
+            .When(x => x.RequiredYearsOfExperience.HasValue);
     }
 }
 

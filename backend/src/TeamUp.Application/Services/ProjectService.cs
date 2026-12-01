@@ -131,17 +131,18 @@ public sealed class ProjectService(IAppDbContext db, TimeProvider? timeProvider 
     {
         await EnsureProjectExistsAsync(projectId, ct);
         return await db.ProjectRequiredSkills.AsNoTracking().Where(x => x.ProjectId == projectId).Include(x => x.Skill)
-            .OrderBy(x => x.Skill.Name).Select(x => new ProjectSkillDto(x.SkillId, x.Skill.Name, x.Skill.Category, x.RequiredLevel, x.IsMandatory)).ToListAsync(ct);
+            .OrderBy(x => x.Skill.Name).Select(x => new ProjectSkillDto(x.SkillId, x.Skill.Name, x.Skill.Category, x.RequiredLevel, x.IsMandatory, x.RequiredYearsOfExperience)).ToListAsync(ct);
     }
 
     public async Task UpsertRequiredSkillAsync(int studentId, int projectId, int skillId, UpsertRequiredSkillRequest request, CancellationToken ct)
     {
         var project = await GetProjectEntityAsync(projectId, ct); EnsureCreator(project, studentId);
         if (!Enum.IsDefined(request.RequiredLevel)) throw new BadRequestException("Invalid required proficiency level.");
+        if (request.RequiredYearsOfExperience is < 0m or > 50m) throw new BadRequestException("Required years of experience must be between 0 and 50.");
         if (!await db.Skills.AnyAsync(s => s.SkillId == skillId, ct)) throw new NotFoundException("Skill not found.");
         var item = await db.ProjectRequiredSkills.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).FirstOrDefaultAsync(x => x.ProjectId == projectId && x.SkillId == skillId, ct);
-        if (item is null) db.ProjectRequiredSkills.Add(new ProjectRequiredSkill { ProjectId = projectId, SkillId = skillId, RequiredLevel = request.RequiredLevel, IsMandatory = request.IsMandatory });
-        else { item.DeletedAt = null; item.RequiredLevel = request.RequiredLevel; item.IsMandatory = request.IsMandatory; }
+        if (item is null) db.ProjectRequiredSkills.Add(new ProjectRequiredSkill { ProjectId = projectId, SkillId = skillId, RequiredLevel = request.RequiredLevel, IsMandatory = request.IsMandatory, RequiredYearsOfExperience = request.RequiredYearsOfExperience });
+        else { item.DeletedAt = null; item.RequiredLevel = request.RequiredLevel; item.IsMandatory = request.IsMandatory; item.RequiredYearsOfExperience = request.RequiredYearsOfExperience; }
         await db.SaveChangesAsync(ct);
     }
 

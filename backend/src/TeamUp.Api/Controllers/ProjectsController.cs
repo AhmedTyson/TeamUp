@@ -12,7 +12,8 @@ public sealed class ProjectsController(
     IProjectService projectService,
     IProjectSkillService skillService,
     IProjectMemberService memberService,
-    IProjectTaskService taskService) : BaseApiController
+    IProjectTaskService taskService,
+    IProjectRecommendationService recommendationService) : BaseApiController
 {
     #region Project CRUD
 
@@ -135,6 +136,19 @@ public sealed class ProjectsController(
     public async Task<IActionResult> GetApplications([FromRoute] int id, CancellationToken ct)
     {
         var result = await memberService.GetApplicationsAsync(CurrentStudentId, id, ct);
+        return OkResponse(result);
+    }
+
+    [HttpGet("{id:int}/recommendations")]
+    [ProducesOk<IReadOnlyList<CandidateRecommendationDto>>, ProducesNotFound, ProducesForbidden]
+    public async Task<IActionResult> GetRecommendedCandidates(
+        [FromRoute] int id,
+        [FromQuery] int maxResults = 10,
+        [FromQuery] int minMatchPercentage = 1,
+        CancellationToken ct = default)
+    {
+        var result = await recommendationService.GetRecommendedCandidatesForProjectAsync(
+            CurrentStudentId, id, maxResults, minMatchPercentage, ct);
         return OkResponse(result);
     }
 
