@@ -127,6 +127,7 @@ public sealed record ProjectSkillSeedItem
     public string Name { get; init; } = string.Empty;
     public string RequiredLevel { get; init; } = "Intermediate";
     public bool IsMandatory { get; init; } = true;
+    public decimal? RequiredYearsOfExperience { get; init; }
 }
 
 public sealed record ProjectMemberSeedItem

@@ -38,6 +38,31 @@ export interface ProjectSkillDto {
   category: string;
   requiredLevel: ProficiencyLevel;
   isMandatory: boolean;
+  requiredYearsOfExperience?: number | null;
+}
+
+export interface CandidateRecommendationDto {
+  studentId: number;
+  firstName: string;
+  lastName: string;
+  academicYear: number;
+  universityName: string;
+  facultyName: string;
+  photoUrl: string | null;
+  matchPercentage: number;
+  skillMatchScore: number;
+  experienceMatchScore: number;
+  teamContributionScore: number;
+  finalScore: number;
+  matchedSkills: string[];
+  missingSkills: string[];
+  addedSkills: string[];
+  filledGaps: string[];
+}
+
+export interface CandidateRecommendationParams {
+  maxResults?: number;
+  minMatchPercentage?: number;
 }
 
 export interface ProjectDetailDto extends ProjectListItemDto {
@@ -76,6 +101,7 @@ export interface UpdateProjectPayload extends Partial<CreateProjectPayload> {
 export interface RequiredSkillPayload {
   requiredLevel: ProficiencyLevel;
   isMandatory: boolean;
+  requiredYearsOfExperience?: number | null;
 }
 
 export const projectsApi = {
@@ -168,6 +194,18 @@ export const projectsApi = {
     const res = await apiClient.get<ApiResponse<ProjectApplicationDto[]>>(
       API_ENDPOINTS.projects.applications(id),
       { signal },
+    );
+    return unwrapApiResponse(res);
+  },
+
+  async getRecommendations(
+    id: number,
+    params: CandidateRecommendationParams = {},
+    signal?: AbortSignal,
+  ): Promise<CandidateRecommendationDto[]> {
+    const res = await apiClient.get<ApiResponse<CandidateRecommendationDto[]>>(
+      API_ENDPOINTS.projects.recommendations(id),
+      { params, signal },
     );
     return unwrapApiResponse(res);
   },

@@ -7,6 +7,7 @@ namespace TeamUp.UnitTests;
 public class ProjectValidatorsTests
 {
     private readonly CreateProjectRequestValidator _createProjectValidator = new();
+    private readonly UpsertRequiredSkillRequestValidator _upsertSkillValidator = new();
     private readonly ReviewProjectApplicationRequestValidator _reviewAppValidator = new();
     private readonly CreateProjectTaskRequestValidator _createTaskValidator = new();
 
@@ -49,5 +50,22 @@ public class ProjectValidatorsTests
         var res = _createTaskValidator.Validate(req);
         Assert.False(res.IsValid);
         Assert.Contains(res.Errors, e => e.PropertyName == "Title");
+    }
+
+    [Theory]
+    [InlineData(ProficiencyLevel.Beginner, null, true)]
+    [InlineData(ProficiencyLevel.Elementary, 0.5, true)]
+    [InlineData(ProficiencyLevel.Intermediate, 1.5, true)]
+    [InlineData(ProficiencyLevel.Proficient, 2.5, true)]
+    [InlineData(ProficiencyLevel.Advanced, 4.0, true)]
+    [InlineData(ProficiencyLevel.Expert, 50.0, true)]
+    [InlineData(ProficiencyLevel.Proficient, -0.5, false)]
+    [InlineData(ProficiencyLevel.Expert, 50.5, false)]
+    [InlineData((ProficiencyLevel)99, 1.0, false)]
+    public void UpsertRequiredSkill_ValidatesSixLevelsAndRequiredYears(ProficiencyLevel level, double? years, bool expectedValid)
+    {
+        var req = new UpsertRequiredSkillRequest(level, true, years.HasValue ? (decimal)years.Value : null);
+        var res = _upsertSkillValidator.Validate(req);
+        Assert.Equal(expectedValid, res.IsValid);
     }
 }

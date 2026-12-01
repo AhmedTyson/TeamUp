@@ -428,10 +428,9 @@ public static class DbSeeder
 
         var existingSkillsByStudent = (await db.StudentSkills.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                 .Where(ss => seededStudentIds.Contains(ss.StudentId))
-                .Select(ss => new { ss.StudentId, ss.SkillId })
                 .ToListAsync(ct))
             .GroupBy(ss => ss.StudentId)
-            .ToDictionary(g => g.Key, g => g.Select(x => x.SkillId).ToHashSet());
+            .ToDictionary(g => g.Key, g => g.ToDictionary(x => x.SkillId));
 
         var studentsWithScores = (await db.ScoreTransactions
                 .Where(t => seededStudentIds.Contains(t.StudentId))
@@ -486,23 +485,35 @@ public static class DbSeeder
                 }
             }
 
-            if (!existingSkillsByStudent.TryGetValue(student.StudentId, out var skillSet))
-                skillSet = [];
+            if (!existingSkillsByStudent.TryGetValue(student.StudentId, out var skillMap))
+                skillMap = [];
 
             foreach (var skDef in def.Skills)
             {
-                if (skillsByName.TryGetValue(skDef.Name, out var skill) && skillSet.Add(skill.SkillId))
+                if (!skillsByName.TryGetValue(skDef.Name, out var skill))
+                    continue;
+
+                var level = Enum.TryParse<ProficiencyLevel>(skDef.ProficiencyLevel, true, out var parsedLevel)
+                    ? parsedLevel
+                    : ProficiencyLevel.Intermediate;
+
+                if (!skillMap.TryGetValue(skill.SkillId, out var existingSkill))
                 {
-                    var level = Enum.TryParse<ProficiencyLevel>(skDef.ProficiencyLevel, true, out var parsedLevel)
-                        ? parsedLevel
-                        : ProficiencyLevel.Intermediate;
-                    db.StudentSkills.Add(new StudentSkill
+                    var createdSkill = new StudentSkill
                     {
                         StudentId = student.StudentId,
                         SkillId = skill.SkillId,
                         ProficiencyLevel = level,
                         YearsOfExperience = skDef.YearsOfExperience,
-                    });
+                    };
+                    db.StudentSkills.Add(createdSkill);
+                    skillMap[skill.SkillId] = createdSkill;
+                }
+                else if (existingSkill.DeletedAt is null
+                    && level is ProficiencyLevel.Elementary or ProficiencyLevel.Proficient or ProficiencyLevel.Expert
+                    && existingSkill.ProficiencyLevel is ProficiencyLevel.Beginner or ProficiencyLevel.Intermediate or ProficiencyLevel.Advanced)
+                {
+                    existingSkill.ProficiencyLevel = level;
                 }
             }
 
@@ -746,10 +757,8 @@ public static class DbSeeder
 
         var existingReqSkills = (await db.ProjectRequiredSkills.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                 .Where(rs => projectIds.Contains(rs.ProjectId))
-                .Select(rs => new { rs.ProjectId, rs.SkillId })
                 .ToListAsync(ct))
-            .Select(x => (x.ProjectId, x.SkillId))
-            .ToHashSet();
+            .ToDictionary(x => (x.ProjectId, x.SkillId));
 
         var existingMembers = (await db.ProjectMembers.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                 .Where(pm => projectIds.Contains(pm.ProjectId))
@@ -779,18 +788,37 @@ public static class DbSeeder
 
             foreach (var rs in pDef.RequiredSkills)
             {
-                if (skillsByName.TryGetValue(rs.Name, out var skill) && existingReqSkills.Add((project.ProjectId, skill.SkillId)))
+                if (!skillsByName.TryGetValue(rs.Name, out var skill))
+                    continue;
+
+                var reqLevel = Enum.TryParse<ProficiencyLevel>(rs.RequiredLevel, true, out var parsedLevel)
+                    ? parsedLevel
+                    : ProficiencyLevel.Intermediate;
+                var key = (project.ProjectId, skill.SkillId);
+
+                if (!existingReqSkills.TryGetValue(key, out var existingReq))
                 {
-                    var reqLevel = Enum.TryParse<ProficiencyLevel>(rs.RequiredLevel, true, out var parsedLevel)
-                        ? parsedLevel
-                        : ProficiencyLevel.Intermediate;
-                    db.ProjectRequiredSkills.Add(new ProjectRequiredSkill
+                    var createdReq = new ProjectRequiredSkill
                     {
                         ProjectId = project.ProjectId,
                         SkillId = skill.SkillId,
                         RequiredLevel = reqLevel,
                         IsMandatory = rs.IsMandatory,
-                    });
+                        RequiredYearsOfExperience = rs.RequiredYearsOfExperience,
+                    };
+                    db.ProjectRequiredSkills.Add(createdReq);
+                    existingReqSkills[key] = createdReq;
+                }
+                else if (existingReq.DeletedAt is null)
+                {
+                    if (existingReq.RequiredYearsOfExperience is null && rs.RequiredYearsOfExperience.HasValue)
+                        existingReq.RequiredYearsOfExperience = rs.RequiredYearsOfExperience;
+
+                    if (reqLevel is ProficiencyLevel.Elementary or ProficiencyLevel.Proficient or ProficiencyLevel.Expert
+                        && existingReq.RequiredLevel is ProficiencyLevel.Beginner or ProficiencyLevel.Intermediate or ProficiencyLevel.Advanced)
+                    {
+                        existingReq.RequiredLevel = reqLevel;
+                    }
                 }
             }
 

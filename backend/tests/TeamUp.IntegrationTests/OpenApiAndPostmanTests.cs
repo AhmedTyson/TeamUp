@@ -36,6 +36,14 @@ public sealed class OpenApiAndPostmanTests(TeamUpApiFactory factory) : IClassFix
         var paths = jsonDoc["paths"]?.AsObject();
         Assert.NotNull(paths);
         Assert.True(paths.Count > 10, "OpenAPI spec should expose multiple endpoint paths.");
+        Assert.True(paths.ContainsKey("/api/v1/projects/{id}/recommendations"), "OpenAPI spec should expose candidate recommendations endpoint.");
+
+        var proficiencyEnum = jsonDoc["components"]?["schemas"]?["ProficiencyLevel"]?["enum"]?.AsArray();
+        Assert.NotNull(proficiencyEnum);
+        var exportedLevels = proficiencyEnum.Select(n => n?.ToString() ?? string.Empty).ToArray();
+        Assert.Equal(
+            new[] { "Beginner", "Elementary", "Intermediate", "Proficient", "Advanced", "Expert" },
+            exportedLevels);
 
         // Export static openapi.json to temp output (unless TEAMUP_EXPORT_API_DOCS=1)
         var outputPath = Path.Combine(DocsApiRoot(), "openapi.json");
@@ -126,6 +134,8 @@ public sealed class OpenApiAndPostmanTests(TeamUpApiFactory factory) : IClassFix
                 CreateFolder("05. Projects & Tasks", [
                     CreateRequest("List Projects", "GET", "{{baseUrl}}/api/v1/projects"),
                     CreateRequest("Create Project", "POST", "{{baseUrl}}/api/v1/projects", "{\"title\":\"AI Drone Vision\",\"description\":\"Computer vision pipeline for drones\",\"maxTeamSize\":4}"),
+                    CreateRequest("Upsert Required Skill", "PUT", "{{baseUrl}}/api/v1/projects/1/required-skills/1", "{\"requiredLevel\":\"Proficient\",\"isMandatory\":true,\"requiredYearsOfExperience\":2.0}"),
+                    CreateRequest("Get Candidate Recommendations", "GET", "{{baseUrl}}/api/v1/projects/1/recommendations?maxResults=10&minMatchPercentage=1"),
                     CreateRequest("Apply for Project", "POST", "{{baseUrl}}/api/v1/projects/1/applications", "{\"message\":\"Excited to contribute to drone vision.\"}"),
                     CreateRequest("Create Task", "POST", "{{baseUrl}}/api/v1/projects/1/tasks", "{\"title\":\"Train YOLOv11 Model\",\"priority\":\"High\"}")
                 ]),

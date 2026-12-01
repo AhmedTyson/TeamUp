@@ -166,6 +166,9 @@ public sealed class SkillService(
 
     public async Task<StudentSkillDto> ClaimSkillAsync(int studentId, int skillId, ClaimSkillRequest request, CancellationToken ct = default)
     {
+        if (!Enum.IsDefined(request.ProficiencyLevel))
+            throw new BadRequestException("Invalid proficiency level.");
+
         var studentExists = await db.Students.AnyAsync(s => s.StudentId == studentId, ct);
         if (!studentExists)
             throw new NotFoundException($"Student with ID {studentId} was not found.");

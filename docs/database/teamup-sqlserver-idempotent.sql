@@ -1681,3 +1681,77 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261129065300_AddProjectRequiredSkillYears'
+)
+BEGIN
+    ALTER TABLE [ProjectRequiredSkill] ADD [RequiredYearsOfExperience] decimal(3,1) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261129065300_AddProjectRequiredSkillYears'
+)
+BEGIN
+    EXEC(N'ALTER TABLE [ProjectRequiredSkill] ADD CONSTRAINT [CK_ProjectRequiredSkill_RequiredYears] CHECK ([RequiredYearsOfExperience] IS NULL OR [RequiredYearsOfExperience] >= 0)');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261129065300_AddProjectRequiredSkillYears'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261129065300_AddProjectRequiredSkillYears', N'11.0.0');
+END;
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261201191814_ExpandProficiencyLevelsToSix'
+)
+BEGIN
+    ALTER TABLE [StudentSkill] DROP CONSTRAINT [CK_StudentSkill_ProficiencyLevel];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261201191814_ExpandProficiencyLevelsToSix'
+)
+BEGIN
+    ALTER TABLE [ProjectRequiredSkill] DROP CONSTRAINT [CK_ProjectRequiredSkill_RequiredLevel];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261201191814_ExpandProficiencyLevelsToSix'
+)
+BEGIN
+    EXEC(N'ALTER TABLE [StudentSkill] ADD CONSTRAINT [CK_StudentSkill_ProficiencyLevel] CHECK ([ProficiencyLevel] IN (''Beginner'', ''Elementary'', ''Intermediate'', ''Proficient'', ''Advanced'', ''Expert''))');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261201191814_ExpandProficiencyLevelsToSix'
+)
+BEGIN
+    EXEC(N'ALTER TABLE [ProjectRequiredSkill] ADD CONSTRAINT [CK_ProjectRequiredSkill_RequiredLevel] CHECK ([RequiredLevel] IN (''Beginner'', ''Elementary'', ''Intermediate'', ''Proficient'', ''Advanced'', ''Expert''))');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261201191814_ExpandProficiencyLevelsToSix'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261201191814_ExpandProficiencyLevelsToSix', N'11.0.0');
+END;
+
+COMMIT;
+GO
+

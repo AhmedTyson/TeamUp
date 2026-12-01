@@ -86,6 +86,8 @@ export type {
   ProjectSkillDto,
   ProjectDetailDto,
   ProjectApplicationDto,
+  CandidateRecommendationDto,
+  CandidateRecommendationParams,
   ProjectListParams,
   CreateProjectPayload,
   UpdateProjectPayload,

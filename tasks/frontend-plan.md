@@ -157,7 +157,7 @@ Paginated collections wrap items in `PagedResult<T>`: `{ items, page, pageSize, 
 |---|---|
 | `UserRole` | `"Student" \| "OrgAdmin" \| "PlatformAdmin"` |
 | `OrganizationRoles` | `"Admin" \| "OrgAdmin" \| "President" \| "Vice President" \| "Executive" \| "Member"` (Admin scope = all except `"Member"`) |
-| `ProficiencyLevel` | `"Beginner" \| "Intermediate" \| "Advanced"` |
+| `ProficiencyLevel` | `"Beginner" \| "Elementary" \| "Intermediate" \| "Proficient" \| "Advanced" \| "Expert"` |
 | `ProjectStatus` | `"Recruiting" \| "InProgress" \| "Completed" \| "Archived"` |
 | `ApplicationStatus` | `"Pending" \| "Accepted" \| "Rejected" \| "Withdrawn"` |
 | `ProjectTaskStatus` | `"Todo" \| "InProgress" \| "InReview" \| "Done"` |

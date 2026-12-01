@@ -177,6 +177,84 @@ public sealed class PersistenceHardeningTests
     }
 
     [Fact]
+    public async Task SqliteDevSchemaPatcher_UpgradesLegacySkillLevelConstraintsToSixLevelsAndRequiredYears()
+    {
+        using var conn = new SqliteConnection("DataSource=:memory:");
+        await conn.OpenAsync();
+
+        await using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = """
+                CREATE TABLE "University" ("UniversityId" INTEGER PRIMARY KEY AUTOINCREMENT, "Name" TEXT NOT NULL, "City" TEXT NOT NULL, "Country" TEXT NOT NULL, "Website" TEXT NULL, "DeletedAt" TEXT NULL);
+                CREATE TABLE "Faculty" ("FacultyId" INTEGER PRIMARY KEY AUTOINCREMENT, "Name" TEXT NOT NULL, "Code" TEXT NOT NULL, "UniversityId" INTEGER NOT NULL, "DeletedAt" TEXT NULL);
+                CREATE TABLE "Student" ("StudentId" INTEGER PRIMARY KEY AUTOINCREMENT, "Email" TEXT NOT NULL, "PasswordHash" TEXT NOT NULL, "FirstName" TEXT NOT NULL, "LastName" TEXT NOT NULL, "AcademicYear" INTEGER NOT NULL, "Role" TEXT NOT NULL DEFAULT 'Student', "SecurityStamp" TEXT NOT NULL, "ShowEmailInDirectory" INTEGER NOT NULL DEFAULT 0, "FacultyId" INTEGER NULL, "RefreshToken" TEXT NULL, "RefreshTokenExpiresAt" TEXT NULL, "PasswordResetToken" TEXT NULL, "PasswordResetTokenExpiresAt" TEXT NULL, "DeletedAt" TEXT NULL);
+                CREATE TABLE "Skill" ("SkillId" INTEGER PRIMARY KEY AUTOINCREMENT, "Name" TEXT NOT NULL, "Category" TEXT NOT NULL, "Description" TEXT NULL, "DeletedAt" TEXT NULL);
+                CREATE TABLE "Project" ("ProjectId" INTEGER PRIMARY KEY AUTOINCREMENT, "Title" TEXT NOT NULL, "Description" TEXT NOT NULL, "Status" TEXT NOT NULL, "MaxTeamSize" INTEGER NOT NULL, "CreatorId" INTEGER NOT NULL, "RowVersion" BLOB NOT NULL, "DeletedAt" TEXT NULL, "CreatedAt" TEXT NOT NULL);
+                CREATE TABLE "ScoreTransaction" ("TransactionId" INTEGER NOT NULL CONSTRAINT "PK_ScoreTransaction" PRIMARY KEY AUTOINCREMENT, "StudentId" INTEGER NOT NULL, "Points" INTEGER NOT NULL, "Reason" TEXT NOT NULL, "SourceType" TEXT NOT NULL, "SourceReferenceId" INTEGER NULL, "CreatedAt" TEXT NOT NULL);
+                CREATE TABLE "StudentSkill" (
+                    "StudentId" INTEGER NOT NULL,
+                    "SkillId" INTEGER NOT NULL,
+                    "ProficiencyLevel" TEXT NOT NULL,
+                    "YearsOfExperience" decimal(3,1) NOT NULL DEFAULT 0.0,
+                    "DeletedAt" TEXT NULL,
+                    CONSTRAINT "PK_StudentSkill" PRIMARY KEY ("StudentId", "SkillId"),
+                    CONSTRAINT "CK_StudentSkill_ProficiencyLevel" CHECK ([ProficiencyLevel] IN ('Beginner', 'Intermediate', 'Advanced')),
+                    CONSTRAINT "CK_StudentSkill_Years" CHECK ([YearsOfExperience] >= 0),
+                    CONSTRAINT "FK_StudentSkill_Skill_SkillId" FOREIGN KEY ("SkillId") REFERENCES "Skill" ("SkillId") ON DELETE RESTRICT,
+                    CONSTRAINT "FK_StudentSkill_Student_StudentId" FOREIGN KEY ("StudentId") REFERENCES "Student" ("StudentId") ON DELETE RESTRICT
+                );
+                CREATE TABLE "ProjectRequiredSkill" (
+                    "ProjectId" INTEGER NOT NULL,
+                    "SkillId" INTEGER NOT NULL,
+                    "RequiredLevel" TEXT NOT NULL,
+                    "IsMandatory" INTEGER NOT NULL,
+                    "DeletedAt" TEXT NULL,
+                    CONSTRAINT "PK_ProjectRequiredSkill" PRIMARY KEY ("ProjectId", "SkillId"),
+                    CONSTRAINT "CK_ProjectRequiredSkill_RequiredLevel" CHECK ([RequiredLevel] IN ('Beginner', 'Intermediate', 'Advanced')),
+                    CONSTRAINT "FK_ProjectRequiredSkill_Project_ProjectId" FOREIGN KEY ("ProjectId") REFERENCES "Project" ("ProjectId") ON DELETE RESTRICT,
+                    CONSTRAINT "FK_ProjectRequiredSkill_Skill_SkillId" FOREIGN KEY ("SkillId") REFERENCES "Skill" ("SkillId") ON DELETE RESTRICT
+                );
+                INSERT INTO "University" ("Name", "City", "Country") VALUES ('Cairo U', 'Giza', 'Egypt');
+                INSERT INTO "Faculty" ("Name", "Code", "UniversityId") VALUES ('FCAI', 'FCAI', 1);
+                INSERT INTO "Student" ("Email", "PasswordHash", "FirstName", "LastName", "AcademicYear", "SecurityStamp", "FacultyId") VALUES ('skill@cu.edu.eg', 'h', 'Skill', 'User', 3, '11111111-1111-1111-1111-111111111112', 1);
+                INSERT INTO "Skill" ("Name", "Category") VALUES ('C#', 'Backend'), ('React', 'Frontend'), ('Rust', 'Systems'), ('SQL', 'Data');
+                INSERT INTO "Project" ("Title", "Description", "Status", "MaxTeamSize", "CreatorId", "RowVersion", "CreatedAt") VALUES ('Legacy Squad', 'Desc', 'Recruiting', 4, 1, X'01', '2026-01-01T00:00:00Z');
+                INSERT INTO "StudentSkill" ("StudentId", "SkillId", "ProficiencyLevel", "YearsOfExperience") VALUES (1, 1, 'Intermediate', 2.0);
+                INSERT INTO "ProjectRequiredSkill" ("ProjectId", "SkillId", "RequiredLevel", "IsMandatory") VALUES (1, 1, 'Advanced', 1);
+                """;
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(conn).Options;
+        await using var db = new AppDbContext(options);
+
+        await SqliteDevSchemaPatcher.PatchAsync(db);
+        // Second call must remain idempotent.
+        await SqliteDevSchemaPatcher.PatchAsync(db);
+
+        db.StudentSkills.AddRange(
+            new StudentSkill { StudentId = 1, SkillId = 2, ProficiencyLevel = ProficiencyLevel.Elementary, YearsOfExperience = 0.5m },
+            new StudentSkill { StudentId = 1, SkillId = 3, ProficiencyLevel = ProficiencyLevel.Proficient, YearsOfExperience = 2.5m },
+            new StudentSkill { StudentId = 1, SkillId = 4, ProficiencyLevel = ProficiencyLevel.Expert, YearsOfExperience = 5.0m });
+        db.ProjectRequiredSkills.AddRange(
+            new ProjectRequiredSkill { ProjectId = 1, SkillId = 2, RequiredLevel = ProficiencyLevel.Elementary, IsMandatory = false, RequiredYearsOfExperience = null },
+            new ProjectRequiredSkill { ProjectId = 1, SkillId = 3, RequiredLevel = ProficiencyLevel.Proficient, IsMandatory = true, RequiredYearsOfExperience = 2.5m },
+            new ProjectRequiredSkill { ProjectId = 1, SkillId = 4, RequiredLevel = ProficiencyLevel.Expert, IsMandatory = true, RequiredYearsOfExperience = 4.0m });
+        await db.SaveChangesAsync();
+
+        Assert.Equal(4, await db.StudentSkills.CountAsync());
+        Assert.Equal(4, await db.ProjectRequiredSkills.CountAsync());
+        var rustReq = await db.ProjectRequiredSkills.SingleAsync(x => x.ProjectId == 1 && x.SkillId == 3);
+        Assert.Equal(ProficiencyLevel.Proficient, rustReq.RequiredLevel);
+        Assert.Equal(2.5m, rustReq.RequiredYearsOfExperience);
+
+        // Negative required years must still be rejected by the rebuilt CHECK constraint.
+        await using var badCmd = conn.CreateCommand();
+        badCmd.CommandText = "UPDATE \"ProjectRequiredSkill\" SET \"RequiredYearsOfExperience\" = -1.0 WHERE \"ProjectId\" = 1 AND \"SkillId\" = 1;";
+        await Assert.ThrowsAsync<SqliteException>(() => badCmd.ExecuteNonQueryAsync());
+    }
+
+    [Fact]
     public async Task ExecuteInTransactionAsync_DefersDomainEventsUntilAfterCommit()
     {
         using var conn = new SqliteConnection("DataSource=:memory:");

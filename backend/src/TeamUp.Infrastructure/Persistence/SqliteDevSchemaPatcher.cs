@@ -94,6 +94,8 @@ public static class SqliteDevSchemaPatcher
         await RebuildStudentIfFacultyNotNullAsync(conn, ct);
         await RebuildStoredImageIfUploaderNotNullAsync(conn, ct);
         await RebuildScoreTransactionIfMissingAttendanceRevocationAsync(conn, ct);
+        await RebuildStudentSkillIfMissingSixLevelsAsync(conn, ct);
+        await RebuildProjectRequiredSkillIfMissingSixLevelsAsync(conn, ct);
     }
 
     #endregion
@@ -255,6 +257,74 @@ public static class SqliteDevSchemaPatcher
             DROP TABLE "_ScoreTransaction_legacy";
             CREATE INDEX "IX_ScoreTransaction_StudentId_CreatedAt" ON "ScoreTransaction" ("StudentId", "CreatedAt");
             CREATE UNIQUE INDEX "IX_ScoreTransaction_StudentId_SourceType_SourceReferenceId" ON "ScoreTransaction" ("StudentId", "SourceType", "SourceReferenceId") WHERE SourceReferenceId IS NOT NULL;
+            """, ct);
+    }
+
+    private static async Task RebuildStudentSkillIfMissingSixLevelsAsync(DbConnection conn, CancellationToken ct)
+    {
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'StudentSkill';";
+        var createSql = (await cmd.ExecuteScalarAsync(ct)) as string;
+        if (string.IsNullOrWhiteSpace(createSql) ||
+            createSql.Contains("Expert", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        await ExecuteTableRebuildAsync(conn, """
+            ALTER TABLE "StudentSkill" RENAME TO "_StudentSkill_legacy";
+            CREATE TABLE "StudentSkill" (
+                "StudentId" INTEGER NOT NULL,
+                "SkillId" INTEGER NOT NULL,
+                "ProficiencyLevel" TEXT NOT NULL,
+                "YearsOfExperience" decimal(3,1) NOT NULL DEFAULT 0.0,
+                "DeletedAt" TEXT NULL,
+                CONSTRAINT "PK_StudentSkill" PRIMARY KEY ("StudentId", "SkillId"),
+                CONSTRAINT "CK_StudentSkill_ProficiencyLevel" CHECK ([ProficiencyLevel] IN ('Beginner', 'Elementary', 'Intermediate', 'Proficient', 'Advanced', 'Expert')),
+                CONSTRAINT "CK_StudentSkill_Years" CHECK ([YearsOfExperience] >= 0),
+                CONSTRAINT "FK_StudentSkill_Skill_SkillId" FOREIGN KEY ("SkillId") REFERENCES "Skill" ("SkillId") ON DELETE RESTRICT,
+                CONSTRAINT "FK_StudentSkill_Student_StudentId" FOREIGN KEY ("StudentId") REFERENCES "Student" ("StudentId") ON DELETE RESTRICT
+            );
+            INSERT INTO "StudentSkill" ("StudentId", "SkillId", "ProficiencyLevel", "YearsOfExperience", "DeletedAt")
+            SELECT "StudentId", "SkillId", "ProficiencyLevel", "YearsOfExperience", "DeletedAt"
+            FROM "_StudentSkill_legacy";
+            DROP TABLE "_StudentSkill_legacy";
+            CREATE INDEX "IX_StudentSkill_SkillId" ON "StudentSkill" ("SkillId");
+            """, ct);
+    }
+
+    private static async Task RebuildProjectRequiredSkillIfMissingSixLevelsAsync(DbConnection conn, CancellationToken ct)
+    {
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'ProjectRequiredSkill';";
+        var createSql = (await cmd.ExecuteScalarAsync(ct)) as string;
+        if (string.IsNullOrWhiteSpace(createSql) ||
+            (createSql.Contains("Expert", StringComparison.Ordinal) &&
+             createSql.Contains("CK_ProjectRequiredSkill_RequiredYears", StringComparison.Ordinal)))
+        {
+            return;
+        }
+
+        await ExecuteTableRebuildAsync(conn, """
+            ALTER TABLE "ProjectRequiredSkill" RENAME TO "_ProjectRequiredSkill_legacy";
+            CREATE TABLE "ProjectRequiredSkill" (
+                "ProjectId" INTEGER NOT NULL,
+                "SkillId" INTEGER NOT NULL,
+                "RequiredLevel" TEXT NOT NULL,
+                "IsMandatory" INTEGER NOT NULL,
+                "RequiredYearsOfExperience" decimal(3,1) NULL,
+                "DeletedAt" TEXT NULL,
+                CONSTRAINT "PK_ProjectRequiredSkill" PRIMARY KEY ("ProjectId", "SkillId"),
+                CONSTRAINT "CK_ProjectRequiredSkill_RequiredLevel" CHECK ([RequiredLevel] IN ('Beginner', 'Elementary', 'Intermediate', 'Proficient', 'Advanced', 'Expert')),
+                CONSTRAINT "CK_ProjectRequiredSkill_RequiredYears" CHECK ([RequiredYearsOfExperience] IS NULL OR [RequiredYearsOfExperience] >= 0),
+                CONSTRAINT "FK_ProjectRequiredSkill_Project_ProjectId" FOREIGN KEY ("ProjectId") REFERENCES "Project" ("ProjectId") ON DELETE RESTRICT,
+                CONSTRAINT "FK_ProjectRequiredSkill_Skill_SkillId" FOREIGN KEY ("SkillId") REFERENCES "Skill" ("SkillId") ON DELETE RESTRICT
+            );
+            INSERT INTO "ProjectRequiredSkill" ("ProjectId", "SkillId", "RequiredLevel", "IsMandatory", "RequiredYearsOfExperience", "DeletedAt")
+            SELECT "ProjectId", "SkillId", "RequiredLevel", "IsMandatory", "RequiredYearsOfExperience", "DeletedAt"
+            FROM "_ProjectRequiredSkill_legacy";
+            DROP TABLE "_ProjectRequiredSkill_legacy";
+            CREATE INDEX "IX_ProjectRequiredSkill_SkillId" ON "ProjectRequiredSkill" ("SkillId");
             """, ct);
     }
 

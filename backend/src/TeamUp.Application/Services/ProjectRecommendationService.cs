@@ -1,17 +1,22 @@
 // Date: 2026-11-24
-// Purpose: Deterministic portfolio-to-project recommendation engine ranking recruiting squads by mandatory skills (60%), optional skills (20%), proficiency (10%), and interest overlap (10%).
+// Purpose: Deterministic bidirectional project/candidate recommendation engine (Student->Project 60/20/10/10 & Project->Candidate configurable 50/20/30 team compatibility) using the 6-level ProficiencyLevel scale.
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using TeamUp.Application.Common;
 using TeamUp.Application.Common.Exceptions;
 using TeamUp.Application.Common.Interfaces;
+using TeamUp.Application.Common.Security;
 using TeamUp.Application.Projects;
 using TeamUp.Domain.Enums;
 
 namespace TeamUp.Application.Services;
 
-public sealed class ProjectRecommendationService(IAppDbContext db) : IProjectRecommendationService
+public sealed class ProjectRecommendationService(
+    IAppDbContext db,
+    IOptions<RecommendationOptions>? recommendationOptions = null) : IProjectRecommendationService
 {
+    private readonly RecommendationOptions _options = recommendationOptions?.Value ?? new RecommendationOptions();
     #region Single-Student Recommendations
 
     public async Task<IReadOnlyList<ProjectMatchRecommendationDto>> GetRecommendedProjectsForStudentAsync(
@@ -294,7 +299,7 @@ public sealed class ProjectRecommendationService(IAppDbContext db) : IProjectRec
 
         var matchedMandatoryCount = 0;
         var matchedOptionalCount = 0;
-        var proficiencyMetCount = 0;
+        var proficiencyScoreSum = 0.0;
 
         foreach (var req in mandatory)
         {
@@ -302,8 +307,7 @@ public sealed class ProjectRecommendationService(IAppDbContext db) : IProjectRec
             {
                 matchedMandatoryCount++;
                 matchedSkills.Add(req.SkillName);
-                if ((int)owned.Level >= (int)req.RequiredLevel)
-                    proficiencyMetCount++;
+                proficiencyScoreSum += Math.Min(owned.Level.ToNumericRank() / req.RequiredLevel.ToNumericRank(), 1.0);
             }
             else
             {
@@ -317,8 +321,7 @@ public sealed class ProjectRecommendationService(IAppDbContext db) : IProjectRec
             {
                 matchedOptionalCount++;
                 matchedSkills.Add(req.SkillName);
-                if ((int)owned.Level >= (int)req.RequiredLevel)
-                    proficiencyMetCount++;
+                proficiencyScoreSum += Math.Min(owned.Level.ToNumericRank() / req.RequiredLevel.ToNumericRank(), 1.0);
             }
             else
             {
@@ -347,7 +350,7 @@ public sealed class ProjectRecommendationService(IAppDbContext db) : IProjectRec
         var totalMatchedSkills = matchedMandatoryCount + matchedOptionalCount;
         if (totalMatchedSkills > 0)
         {
-            total += 10.0 * ((double)proficiencyMetCount / totalMatchedSkills);
+            total += 10.0 * (proficiencyScoreSum / totalMatchedSkills);
         }
 
         var distinctInterests = studentInterests
@@ -384,7 +387,8 @@ public sealed class ProjectRecommendationService(IAppDbContext db) : IProjectRec
         int minMatchPercentage = 1,
         CancellationToken ct = default)
     {
-        var safeLimit = Math.Clamp(maxResults, 1, 20);
+        var configuredMax = _options.MaxCandidateResults is >= 1 and <= 100 ? _options.MaxCandidateResults : 20;
+        var safeLimit = Math.Clamp(maxResults, 1, configuredMax);
         var safeMinScore = Math.Clamp(minMatchPercentage, 0, 100);
 
         var project = await db.Projects
@@ -421,6 +425,8 @@ public sealed class ProjectRecommendationService(IAppDbContext db) : IProjectRec
         if (requiredSkills.Count == 0)
             return [];
 
+        var requiredSkillIds = requiredSkills.Select(r => r.SkillId).ToHashSet();
+
         var existingTeamIds = project.MemberIds
             .Append(project.CreatorId)
             .Distinct()
@@ -429,8 +435,13 @@ public sealed class ProjectRecommendationService(IAppDbContext db) : IProjectRec
         var existingTeamSkills = await db.StudentSkills
             .AsNoTracking()
             .Where(ss => existingTeamIds.Contains(ss.StudentId))
-            .Select(ss => new { ss.StudentId, ss.SkillId, ss.ProficiencyLevel })
+            .Select(ss => new { ss.SkillId, ss.ProficiencyLevel })
             .ToListAsync(ct);
+
+        // Candidates are strictly disjoint from existingTeamIds, so compute the team baseline once.
+        var existingTeamBestLevels = existingTeamSkills
+            .GroupBy(ts => ts.SkillId)
+            .ToDictionary(g => g.Key, g => g.Max(x => x.ProficiencyLevel.ToNumericRank()));
 
         var busyApplicantIds = await db.ProjectApplications
             .AsNoTracking()
@@ -441,11 +452,12 @@ public sealed class ProjectRecommendationService(IAppDbContext db) : IProjectRec
 
         var excludedIds = existingTeamIds.Concat(busyApplicantIds).ToHashSet();
 
+        // Pre-filter in SQL to students possessing at least one skill required by the project.
         var candidates = await db.Students
             .AsNoTracking()
             .Where(s => s.Role != UserRole.PlatformAdmin
                 && !excludedIds.Contains(s.StudentId)
-                && s.Skills.Any())
+                && s.Skills.Any(ss => requiredSkillIds.Contains(ss.SkillId)))
             .Select(s => new
             {
                 s.StudentId,
@@ -478,16 +490,11 @@ public sealed class ProjectRecommendationService(IAppDbContext db) : IProjectRec
                 x => x.SkillId,
                 x => new CandidateSkillInput(x.SkillName, x.ProficiencyLevel, x.YearsOfExperience));
 
-            // Exclude candidate from team baseline defensively.
-            var teamSkillsWithoutCandidate = existingTeamSkills
-                .Where(ts => ts.StudentId != candidate.StudentId)
-                .GroupBy(ts => ts.SkillId)
-                .ToDictionary(g => g.Key, g => g.Max(x => ToNumericLevel(x.ProficiencyLevel)));
-
             var compatibility = ComputeCandidateCompatibilityScore(
                 candidateSkills,
-                teamSkillsWithoutCandidate,
-                requiredSkills);
+                existingTeamBestLevels,
+                requiredSkills,
+                _options);
 
             if (compatibility.MatchPercentage < safeMinScore)
                 continue;
@@ -551,12 +558,20 @@ public sealed class ProjectRecommendationService(IAppDbContext db) : IProjectRec
     public static CompatibilityScoreResult ComputeCandidateCompatibilityScore(
         IReadOnlyDictionary<int, CandidateSkillInput> candidateSkills,
         IReadOnlyDictionary<int, double> existingTeamBestLevels,
-        IReadOnlyList<RequiredSkillRequirement> requiredSkills)
+        IReadOnlyList<RequiredSkillRequirement> requiredSkills,
+        RecommendationOptions? options = null)
     {
         if (requiredSkills.Count == 0)
         {
             return new CompatibilityScoreResult(0, 0, 0, 0, 0, [], [], [], []);
         }
+
+        var cfg = options ?? new RecommendationOptions();
+        var mandatoryWeight = cfg.MandatorySkillWeight > 0 ? cfg.MandatorySkillWeight : 2.0;
+        var optionalWeight = cfg.OptionalSkillWeight > 0 ? cfg.OptionalSkillWeight : 1.0;
+        var skillWeight = cfg.SkillMatchWeight >= 0 ? cfg.SkillMatchWeight : 0.50;
+        var expWeight = cfg.ExperienceMatchWeight >= 0 ? cfg.ExperienceMatchWeight : 0.20;
+        var contribWeight = cfg.TeamContributionWeight >= 0 ? cfg.TeamContributionWeight : 0.30;
 
         double totalWeight = 0.0;
         double weightedSkillSum = 0.0;
@@ -571,12 +586,12 @@ public sealed class ProjectRecommendationService(IAppDbContext db) : IProjectRec
 
         foreach (var req in requiredSkills)
         {
-            var weight = req.IsMandatory ? 2.0 : 1.0;
-            var requiredLevel = ToNumericLevel(req.RequiredLevel);
+            var weight = req.IsMandatory ? mandatoryWeight : optionalWeight;
+            var requiredLevel = req.RequiredLevel.ToNumericRank();
             var bestTeamLevel = existingTeamBestLevels.GetValueOrDefault(req.SkillId, 0.0);
 
             var hasSkill = candidateSkills.TryGetValue(req.SkillId, out var owned);
-            var candidateLevel = hasSkill ? ToNumericLevel(owned!.Level) : 0.0;
+            var candidateLevel = hasSkill ? owned!.Level.ToNumericRank() : 0.0;
 
             if (hasSkill)
                 matchedSkills.Add(req.SkillName);
@@ -609,18 +624,48 @@ public sealed class ProjectRecommendationService(IAppDbContext db) : IProjectRec
             totalWeight += weight;
         }
 
-        var skillMatch = Math.Clamp(weightedSkillSum / totalWeight, 0.0, 100.0);
-        var experienceMatch = expTotalWeight > 0.0
-            ? Math.Clamp(weightedExpSum / expTotalWeight, 0.0, 100.0)
-            : 100.0;
-        var teamContribution = Math.Clamp((weightedContributionSum / totalWeight) * 100.0, 0.0, 100.0);
-        var finalScore = Math.Clamp((skillMatch * 0.50) + (experienceMatch * 0.20) + (teamContribution * 0.30), 0.0, 100.0);
-
         var addedSkills = candidateSkills
             .Where(kv => !existingTeamBestLevels.TryGetValue(kv.Key, out var teamLvl) || teamLvl <= 0.0)
             .Select(kv => kv.Value.SkillName)
             .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+        // Candidates sharing zero required skills with the project must never receive a ghost experience score.
+        if (matchedSkills.Count == 0)
+        {
+            return new CompatibilityScoreResult(
+                0, 0, 0, 0, 0,
+                matchedSkills,
+                missingSkills,
+                addedSkills,
+                filledGaps);
+        }
+
+        var skillMatch = Math.Clamp(weightedSkillSum / totalWeight, 0.0, 100.0);
+        var teamContribution = Math.Clamp((weightedContributionSum / totalWeight) * 100.0, 0.0, 100.0);
+
+        double experienceMatch;
+        double finalScore;
+
+        if (expTotalWeight > 0.0)
+        {
+            experienceMatch = Math.Clamp(weightedExpSum / expTotalWeight, 0.0, 100.0);
+            var weightSum = skillWeight + expWeight + contribWeight;
+            var normSkill = weightSum > 0.0 ? skillWeight / weightSum : 0.50;
+            var normExp = weightSum > 0.0 ? expWeight / weightSum : 0.20;
+            var normContrib = weightSum > 0.0 ? contribWeight / weightSum : 0.30;
+            finalScore = Math.Clamp((skillMatch * normSkill) + (experienceMatch * normExp) + (teamContribution * normContrib), 0.0, 100.0);
+        }
+        else
+        {
+            // When no required skill specifies RequiredYearsOfExperience, dynamically redistribute the experience bucket
+            // across Skill Match and Team Contribution (62.5% / 37.5% at default 50/20/30 weights).
+            experienceMatch = 0.0;
+            var nonExpSum = skillWeight + contribWeight;
+            var normSkill = nonExpSum > 0.0 ? skillWeight / nonExpSum : 0.625;
+            var normContrib = nonExpSum > 0.0 ? contribWeight / nonExpSum : 0.375;
+            finalScore = Math.Clamp((skillMatch * normSkill) + (teamContribution * normContrib), 0.0, 100.0);
+        }
 
         var roundedSkill = Math.Round(skillMatch, 2, MidpointRounding.AwayFromZero);
         var roundedExp = Math.Round(experienceMatch, 2, MidpointRounding.AwayFromZero);
@@ -639,14 +684,6 @@ public sealed class ProjectRecommendationService(IAppDbContext db) : IProjectRec
             addedSkills,
             filledGaps);
     }
-
-    private static double ToNumericLevel(ProficiencyLevel level) => level switch
-    {
-        ProficiencyLevel.Beginner => 1.0,
-        ProficiencyLevel.Intermediate => 2.0,
-        ProficiencyLevel.Advanced => 3.0,
-        _ => 1.0
-    };
 
     #endregion
 }

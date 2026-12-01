@@ -118,8 +118,11 @@ export type EventDeliveryMode = (typeof EVENT_DELIVERY_MODES)[keyof typeof EVENT
 
 export const PROFICIENCY_LEVELS = {
   Beginner: "Beginner",
+  Elementary: "Elementary",
   Intermediate: "Intermediate",
+  Proficient: "Proficient",
   Advanced: "Advanced",
+  Expert: "Expert",
 } as const;
 export type ProficiencyLevel = (typeof PROFICIENCY_LEVELS)[keyof typeof PROFICIENCY_LEVELS];
 

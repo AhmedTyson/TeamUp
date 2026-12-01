@@ -65,6 +65,7 @@ export const API_ENDPOINTS = {
     members: (id: number) => `${V1}/projects/${id}/members`,
     member: (id: number, studentId: number) => `${V1}/projects/${id}/members/${studentId}`,
     applications: (id: number) => `${V1}/projects/${id}/applications`,
+    recommendations: (id: number) => `${V1}/projects/${id}/recommendations`,
     myApplication: (id: number) => `${V1}/projects/${id}/applications/mine`,
     application: (id: number, appId: number) => `${V1}/projects/${id}/applications/${appId}`,
     tasks: (id: number) => `${V1}/projects/${id}/tasks`,

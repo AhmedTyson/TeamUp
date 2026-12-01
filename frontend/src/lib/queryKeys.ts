@@ -69,6 +69,10 @@ export const queryKeys = {
     requiredSkills: (id: number) => ["projects", id, "required-skills"] as const,
     members: (id: number) => ["projects", id, "members"] as const,
     applications: (id: number) => ["projects", id, "applications"] as const,
+    recommendations: (id: number, params?: QueryParams) =>
+      params
+        ? (["projects", id, "recommendations", params] as const)
+        : (["projects", id, "recommendations"] as const),
     myApplication: (id: number, studentId: number | undefined) => ["projects", id, "my-application", studentId ?? 0] as const,
     tasks: (id: number) => ["projects", id, "tasks"] as const,
     taskDetail: (taskId: number) => ["tasks", "detail", taskId] as const,

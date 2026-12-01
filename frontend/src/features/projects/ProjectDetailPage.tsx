@@ -18,15 +18,18 @@ import {
   type ProjectTaskDto,
   type ProjectTaskStatus,
   type ProficiencyLevel,
+  type RequiredSkillPayload,
   type TaskPriority,
 } from "@/api";
 import { Avatar, Button, ErrorBanner, Modal, Select, StatusPill } from "@/components/ui";
 import { useAuth } from "@/features/auth";
+import { ProjectRecommendedCandidatesTab } from "./components/ProjectRecommendedCandidatesTab";
+import { meetsRequiredProficiency, PROFICIENCY_LEVEL_LIST } from "@/lib/proficiencyLevels";
 import { invalidateGamification, queryKeys } from "@/lib/queryKeys";
 
-type WorkspaceTab = "overview" | "team" | "applications" | "board";
+type WorkspaceTab = "overview" | "team" | "applications" | "candidates" | "board";
 
-const TABS: readonly { value: WorkspaceTab; label: string }[] = [
+const BASE_TABS: readonly { value: WorkspaceTab; label: string }[] = [
   { value: "overview", label: "Overview & Skills" },
   { value: "team", label: "Team" },
   { value: "applications", label: "Applications" },
@@ -36,7 +39,7 @@ const TABS: readonly { value: WorkspaceTab; label: string }[] = [
 const TASK_STATUSES = Object.values(PROJECT_TASK_STATUSES);
 const TASK_PRIORITIES_LIST = Object.values(TASK_PRIORITIES);
 const PROJECT_STATUSES_LIST = Object.values(PROJECT_STATUSES);
-const PROFICIENCY_LIST = Object.values(PROFICIENCY_LEVELS);
+const PROFICIENCY_LIST = PROFICIENCY_LEVEL_LIST;
 
 function dateInputValue(value: string | null): string {
   return value ? value.slice(0, 10) : "";
@@ -58,6 +61,7 @@ export function ProjectDetailPage() {
   const [applicationModalOpen, setApplicationModalOpen] = useState(false);
   const [requiredSkillId, setRequiredSkillId] = useState("");
   const [requiredLevel, setRequiredLevel] = useState<ProficiencyLevel>(PROFICIENCY_LEVELS.Beginner);
+  const [requiredYears, setRequiredYears] = useState("");
   const [requiredIsMandatory, setRequiredIsMandatory] = useState(true);
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<ProjectTaskDto | null>(null);
@@ -91,6 +95,7 @@ export function ProjectDetailPage() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: workspaceKey }),
       queryClient.invalidateQueries({ queryKey: queryKeys.projects.detail(projectId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.projects.recommendations(projectId) }),
       queryClient.invalidateQueries({ queryKey: queryKeys.projects.all }),
       queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.all }),
     ]);
@@ -132,10 +137,11 @@ export function ProjectDetailPage() {
       payload,
     }: {
       skillId: number;
-      payload: { requiredLevel: ProficiencyLevel; isMandatory: boolean };
+      payload: RequiredSkillPayload;
     }) => projectsApi.setRequiredSkill(projectId, skillId, payload),
     onSuccess: async () => {
       setRequiredSkillId("");
+      setRequiredYears("");
       await invalidateProjectData();
       toast.success("Required skill updated.");
     },
@@ -268,7 +274,7 @@ export function ProjectDetailPage() {
   const availableSkills = (workspace?.availableSkills ?? []).filter(
     (skill) => !(project?.requiredSkills ?? []).some((required) => required.skillId === skill.skillId),
   );
-  const claimedSkillIds = new Set((workspace?.mySkills ?? []).map((skill) => skill.skillId));
+  const claimedSkillsById = new Map((workspace?.mySkills ?? []).map((skill) => [skill.skillId, skill]));
 
   const openNewTask = () => {
     setEditingTask(null);
@@ -360,7 +366,14 @@ export function ProjectDetailPage() {
       </header>
 
       <nav className="no-scrollbar flex items-center gap-1.5 overflow-x-auto border-b border-white/10" aria-label="Project sections">
-        {TABS.map((item) => (
+        {(isCreator
+          ? [
+              ...BASE_TABS.slice(0, 3),
+              { value: "candidates" as const, label: "Recommended candidates" },
+              ...BASE_TABS.slice(3),
+            ]
+          : BASE_TABS
+        ).map((item) => (
           <button
             key={item.value}
             type="button"
@@ -378,51 +391,113 @@ export function ProjectDetailPage() {
           <div className="rounded-2xl border border-white/10 bg-[#1b1d26] p-5">
             <h2 className="text-lg font-semibold text-white">Required skills</h2>
             <div className="mt-4 flex flex-wrap gap-2">
-              {project.requiredSkills.map((skill) => (
-                <div key={skill.skillId} className="flex flex-wrap items-center gap-2 rounded-xl bg-[#14151c] px-3 py-2 text-xs text-white/80">
-                  <span>{skill.name}</span>
-                  {user && (
-                    <span className={claimedSkillIds.has(skill.skillId) ? "rounded-full bg-[#d3fb52]/10 px-2 py-0.5 text-[#d3fb52]" : "rounded-full bg-white/5 px-2 py-0.5 text-white/40"}>
-                      {claimedSkillIds.has(skill.skillId) ? "You have this skill" : "Not claimed"}
-                    </span>
-                  )}
-                  {isCreator ? (
-                    <>
-                      <select
-                        aria-label={`Required level for ${skill.name}`}
-                        value={skill.requiredLevel}
-                        onChange={(event) => setRequiredSkill.mutate({
-                          skillId: skill.skillId,
-                          payload: { requiredLevel: event.target.value as ProficiencyLevel, isMandatory: skill.isMandatory },
-                        })}
-                        className="rounded-lg border border-white/10 bg-[#1b1d26] px-2 py-1 text-xs text-white"
+              {project.requiredSkills.map((skill) => {
+                const claimedSkill = claimedSkillsById.get(skill.skillId);
+                const meetsLevel = claimedSkill
+                  ? meetsRequiredProficiency(claimedSkill.proficiencyLevel, skill.requiredLevel)
+                  : false;
+                const savedYears = skill.requiredYearsOfExperience ?? null;
+
+                return (
+                  <div key={skill.skillId} className="flex flex-wrap items-center gap-2 rounded-xl bg-[#14151c] px-3 py-2 text-xs text-white/80">
+                    <span className="font-medium text-white">{skill.name}</span>
+                    {user && (
+                      <span
+                        className={
+                          meetsLevel
+                            ? "rounded-full bg-[#d3fb52]/10 px-2 py-0.5 text-[#d3fb52]"
+                            : claimedSkill
+                              ? "rounded-full bg-amber-500/15 px-2 py-0.5 text-amber-300"
+                              : "rounded-full bg-white/5 px-2 py-0.5 text-white/40"
+                        }
                       >
-                        {PROFICIENCY_LIST.map((item) => <option key={item} value={item}>{item}</option>)}
-                      </select>
-                      <label className="inline-flex items-center gap-1 text-white/55">
-                        <input
-                          type="checkbox"
-                          checked={skill.isMandatory}
+                        {meetsLevel
+                          ? `Meets level (${claimedSkill?.proficiencyLevel})`
+                          : claimedSkill
+                            ? `Below level (${claimedSkill.proficiencyLevel})`
+                            : "Not claimed"}
+                      </span>
+                    )}
+                    {isCreator ? (
+                      <>
+                        <select
+                          aria-label={`Required level for ${skill.name}`}
+                          value={skill.requiredLevel}
                           onChange={(event) => setRequiredSkill.mutate({
                             skillId: skill.skillId,
-                            payload: { requiredLevel: skill.requiredLevel, isMandatory: event.target.checked },
+                            payload: {
+                              requiredLevel: event.target.value as ProficiencyLevel,
+                              isMandatory: skill.isMandatory,
+                              requiredYearsOfExperience: savedYears,
+                            },
                           })}
+                          className="rounded-lg border border-white/10 bg-[#1b1d26] px-2 py-1 text-xs text-white"
+                        >
+                          {PROFICIENCY_LIST.map((item) => <option key={item} value={item}>{item}</option>)}
+                        </select>
+                        <input
+                          key={`${skill.skillId}-${savedYears ?? "none"}`}
+                          type="number"
+                          min="0"
+                          max="50"
+                          step="0.5"
+                          placeholder="Any yrs"
+                          aria-label={`Required years for ${skill.name}`}
+                          defaultValue={savedYears ?? ""}
+                          onBlur={(event) => {
+                            const raw = event.target.value.trim();
+                            const nextYears = raw === "" ? null : Number(raw);
+                            if (nextYears === savedYears) return;
+                            if (nextYears !== null && (!Number.isFinite(nextYears) || nextYears < 0 || nextYears > 50)) {
+                              toast.error("Required years of experience must be between 0 and 50.");
+                              return;
+                            }
+                            setRequiredSkill.mutate({
+                              skillId: skill.skillId,
+                              payload: {
+                                requiredLevel: skill.requiredLevel,
+                                isMandatory: skill.isMandatory,
+                                requiredYearsOfExperience: nextYears,
+                              },
+                            });
+                          }}
+                          className="w-20 rounded-lg border border-white/10 bg-[#1b1d26] px-2 py-1 text-xs text-white placeholder:text-white/35"
                         />
-                        Mandatory
-                      </label>
-                      <button type="button" aria-label={`Remove ${skill.name}`} className="text-red-300" onClick={() => removeRequiredSkill.mutate(skill.skillId)}>×</button>
-                    </>
-                  ) : (
-                    <span className={skill.isMandatory ? "text-[#d3fb52]" : "text-white/45"}>
-                      {skill.requiredLevel} · {skill.isMandatory ? "Mandatory" : "Preferred"}
-                    </span>
-                  )}
-                </div>
-              ))}
+                        <label className="inline-flex items-center gap-1 text-white/55">
+                          <input
+                            type="checkbox"
+                            checked={skill.isMandatory}
+                            onChange={(event) => setRequiredSkill.mutate({
+                              skillId: skill.skillId,
+                              payload: {
+                                requiredLevel: skill.requiredLevel,
+                                isMandatory: event.target.checked,
+                                requiredYearsOfExperience: savedYears,
+                              },
+                            })}
+                          />
+                          Mandatory
+                        </label>
+                        <button type="button" aria-label={`Remove ${skill.name}`} className="text-red-300" onClick={() => removeRequiredSkill.mutate(skill.skillId)}>×</button>
+                      </>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <StatusPill status={skill.requiredLevel} showDot={false} className="px-2 py-0.5 text-[10px]" />
+                        {savedYears !== null && (
+                          <span className="text-white/60">{savedYears}+ yrs</span>
+                        )}
+                        <span className={skill.isMandatory ? "text-[#d3fb52]" : "text-white/45"}>
+                          · {skill.isMandatory ? "Mandatory" : "Preferred"}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
               {project.requiredSkills.length === 0 && <p className="text-sm text-white/50">No skills added yet.</p>}
             </div>
             {isCreator && (
-              <div className="mt-5 grid gap-3 border-t border-white/10 pt-4 sm:grid-cols-2">
+              <div className="mt-5 grid gap-3 border-t border-white/10 pt-4 sm:grid-cols-3">
                 <Select
                   label="Add a required skill"
                   value={requiredSkillId}
@@ -431,11 +506,32 @@ export function ProjectDetailPage() {
                   onChange={(event) => setRequiredSkillId(event.target.value)}
                 />
                 <Select label="Required proficiency" value={requiredLevel} options={PROFICIENCY_LIST.map((item) => ({ value: item, label: item }))} onChange={(event) => setRequiredLevel(event.target.value as ProficiencyLevel)} />
-                <label className="inline-flex items-center gap-2 text-sm text-white/70"><input type="checkbox" checked={requiredIsMandatory} onChange={(event) => setRequiredIsMandatory(event.target.checked)} /> Mandatory</label>
-                <div className="flex items-center justify-end"><Button size="sm" disabled={!requiredSkillId} isLoading={setRequiredSkill.isPending} onClick={() => setRequiredSkill.mutate({
-                  skillId: Number(requiredSkillId),
-                  payload: { requiredLevel, isMandatory: requiredIsMandatory },
-                })}>Add skill</Button></div>
+                <label className="space-y-1.5 text-[13px] font-medium text-white/85">
+                  <span>Min years (optional)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="50"
+                    step="0.5"
+                    placeholder="Any"
+                    value={requiredYears}
+                    onChange={(event) => setRequiredYears(event.target.value)}
+                    className="h-10 w-full rounded-xl border border-white/12 bg-[#14151c] px-3 text-sm text-white placeholder:text-white/35"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-2 text-sm text-white/70 sm:col-span-2"><input type="checkbox" checked={requiredIsMandatory} onChange={(event) => setRequiredIsMandatory(event.target.checked)} /> Mandatory</label>
+                <div className="flex items-center justify-end"><Button size="sm" disabled={!requiredSkillId} isLoading={setRequiredSkill.isPending} onClick={() => {
+                  const trimmed = requiredYears.trim();
+                  const parsedYears = trimmed === "" ? null : Number(trimmed);
+                  if (parsedYears !== null && (!Number.isFinite(parsedYears) || parsedYears < 0 || parsedYears > 50)) {
+                    toast.error("Required years of experience must be between 0 and 50.");
+                    return;
+                  }
+                  setRequiredSkill.mutate({
+                    skillId: Number(requiredSkillId),
+                    payload: { requiredLevel, isMandatory: requiredIsMandatory, requiredYearsOfExperience: parsedYears },
+                  });
+                }}>Add skill</Button></div>
               </div>
             )}
           </div>
@@ -533,6 +629,16 @@ export function ProjectDetailPage() {
             <p className="rounded-xl border border-dashed border-white/15 p-5 text-sm text-white/55">You have not applied to this project.</p>
           )}
         </section>
+      )}
+
+      {tab === "candidates" && isCreator && (
+        <ProjectRecommendedCandidatesTab
+          projectId={project.projectId}
+          projectStatus={project.status}
+          teamSize={project.teamSize}
+          maxTeamSize={project.maxTeamSize}
+          hasRequiredSkills={project.requiredSkills.length > 0}
+        />
       )}
 
       {tab === "board" && (

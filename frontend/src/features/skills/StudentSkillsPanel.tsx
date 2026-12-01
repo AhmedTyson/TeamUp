@@ -3,7 +3,8 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { PROFICIENCY_LEVELS } from "@/api";
 import { skillsApi, type ProficiencyLevel, type StudentSkillDto } from "@/api";
-import { Button, ErrorBanner, Select } from "@/components/ui";
+import { Button, ErrorBanner, Select, StatusPill } from "@/components/ui";
+import { PROFICIENCY_LEVEL_LIST } from "@/lib/proficiencyLevels";
 import { queryKeys } from "@/lib/queryKeys";
 
 export interface StudentSkillsPanelProps {
@@ -12,7 +13,7 @@ export interface StudentSkillsPanelProps {
   skillsData?: StudentSkillDto[];
 }
 
-const PROFICIENCY_OPTIONS = Object.values(PROFICIENCY_LEVELS).map((level) => ({
+const PROFICIENCY_OPTIONS = PROFICIENCY_LEVEL_LIST.map((level) => ({
   value: level,
   label: level,
 }));
@@ -41,9 +42,12 @@ function SkillClaimCard({
           <p className="mt-1 text-xs text-white/55">{skill.category}</p>
         </div>
         {!editable && (
-          <span className="rounded-full bg-[#d3fb52]/10 px-2.5 py-1 text-xs text-[#d3fb52]">
-            {skill.proficiencyLevel} · {skill.yearsOfExperience} yrs
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusPill status={skill.proficiencyLevel} />
+            <span className="rounded-full bg-white/5 px-2.5 py-1 text-xs text-white/70">
+              {skill.yearsOfExperience} yrs
+            </span>
+          </div>
         )}
       </div>
       {editable && (
@@ -61,7 +65,7 @@ function SkillClaimCard({
             <input
               type="number"
               min="0"
-              max="80"
+              max="50"
               step="0.5"
               value={years}
               onChange={(event) => setYears(event.target.value)}
@@ -72,7 +76,7 @@ function SkillClaimCard({
             <Button
               size="sm"
               isLoading={isSaving}
-              disabled={!Number.isFinite(Number(years)) || Number(years) < 0}
+              disabled={!Number.isFinite(Number(years)) || Number(years) < 0 || Number(years) > 50}
               onClick={() => onSave(skill.skillId, level, Number(years))}
             >
               Save
@@ -148,10 +152,11 @@ export function StudentSkillsPanel({
 
   const claimSelected = () => {
     const skillId = Number(selectedSkillId);
-    if (!Number.isInteger(skillId) || !Number.isFinite(Number(newYears)) || Number(newYears) < 0) {
+    const parsedYears = Number(newYears);
+    if (!Number.isInteger(skillId) || !Number.isFinite(parsedYears) || parsedYears < 0 || parsedYears > 50) {
       return;
     }
-    saveClaim.mutate({ skillId, proficiencyLevel: newLevel, yearsOfExperience: Number(newYears) });
+    saveClaim.mutate({ skillId, proficiencyLevel: newLevel, yearsOfExperience: parsedYears });
   };
 
   return (
@@ -199,7 +204,7 @@ export function StudentSkillsPanel({
             <input
               type="number"
               min="0"
-              max="80"
+              max="50"
               step="0.5"
               value={newYears}
               onChange={(event) => setNewYears(event.target.value)}
@@ -209,7 +214,7 @@ export function StudentSkillsPanel({
           <Button
             onClick={claimSelected}
             isLoading={saveClaim.isPending}
-            disabled={!selectedSkillId || !Number.isFinite(Number(newYears)) || Number(newYears) < 0}
+            disabled={!selectedSkillId || !Number.isFinite(Number(newYears)) || Number(newYears) < 0 || Number(newYears) > 50}
           >
             Claim skill
           </Button>

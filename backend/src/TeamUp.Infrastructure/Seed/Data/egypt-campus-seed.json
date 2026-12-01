@@ -706,9 +706,9 @@
       "bio": "Building cross-faculty AI & React squads at Cairo University FCAI.",
       "interests": ["Applied AI", "React Architecture", "Open Source"],
       "skills": [
-        { "name": "Python", "proficiencyLevel": "Advanced", "yearsOfExperience": 3 },
+        { "name": "Python", "proficiencyLevel": "Expert", "yearsOfExperience": 3.5 },
         { "name": "React", "proficiencyLevel": "Advanced", "yearsOfExperience": 3 },
-        { "name": "Machine Learning", "proficiencyLevel": "Advanced", "yearsOfExperience": 2 }
+        { "name": "Machine Learning", "proficiencyLevel": "Proficient", "yearsOfExperience": 2 }
       ]
     },
     {
@@ -718,9 +718,9 @@
       "bio": "Embedded systems & full-stack clubs lead at Capital University.",
       "interests": ["Robotics", "Cloud Infrastructure", "Developer Communities"],
       "skills": [
-        { "name": "TypeScript", "proficiencyLevel": "Advanced", "yearsOfExperience": 2 },
+        { "name": "TypeScript", "proficiencyLevel": "Proficient", "yearsOfExperience": 2 },
         { "name": "Docker", "proficiencyLevel": "Advanced", "yearsOfExperience": 2 },
-        { "name": "C#", "proficiencyLevel": "Advanced", "yearsOfExperience": 2 }
+        { "name": "C#", "proficiencyLevel": "Proficient", "yearsOfExperience": 2 }
       ]
     },
     {
@@ -730,8 +730,8 @@
       "bio": "Backend architect & campus workshop mentor at Ain Shams CIS.",
       "interests": ["Clean Architecture", "Distributed Systems", "Mentorship"],
       "skills": [
-        { "name": "ASP.NET Core", "proficiencyLevel": "Advanced", "yearsOfExperience": 3 },
-        { "name": "PostgreSQL", "proficiencyLevel": "Advanced", "yearsOfExperience": 2 },
+        { "name": "ASP.NET Core", "proficiencyLevel": "Expert", "yearsOfExperience": 3 },
+        { "name": "PostgreSQL", "proficiencyLevel": "Proficient", "yearsOfExperience": 2 },
         { "name": "Docker", "proficiencyLevel": "Intermediate", "yearsOfExperience": 2 }
       ]
     },
@@ -742,9 +742,9 @@
       "bio": "Data science & computer vision researcher at Alexandria CDS.",
       "interests": ["Computer Vision", "Design Systems", "Hackathons"],
       "skills": [
-        { "name": "Python", "proficiencyLevel": "Advanced", "yearsOfExperience": 2 },
+        { "name": "Python", "proficiencyLevel": "Proficient", "yearsOfExperience": 2 },
         { "name": "Data Analysis", "proficiencyLevel": "Advanced", "yearsOfExperience": 2 },
-        { "name": "Figma", "proficiencyLevel": "Intermediate", "yearsOfExperience": 2 }
+        { "name": "Figma", "proficiencyLevel": "Elementary", "yearsOfExperience": 1 }
       ]
     },
     {
@@ -1754,9 +1754,9 @@
       "maxTeamSize": 5,
       "creatorEmail": "salma@cu.edu.eg",
       "requiredSkills": [
-        { "name": "Python", "requiredLevel": "Advanced", "isMandatory": true },
-        { "name": "Machine Learning", "requiredLevel": "Intermediate", "isMandatory": true },
-        { "name": "React", "requiredLevel": "Intermediate", "isMandatory": true }
+        { "name": "Python", "requiredLevel": "Proficient", "isMandatory": true, "requiredYearsOfExperience": 2.0 },
+        { "name": "Machine Learning", "requiredLevel": "Intermediate", "isMandatory": true, "requiredYearsOfExperience": 1.0 },
+        { "name": "React", "requiredLevel": "Intermediate", "isMandatory": true, "requiredYearsOfExperience": 1.5 }
       ],
       "members": [
         { "studentEmail": "salma@cu.edu.eg", "role": "Leader" },
@@ -1803,9 +1803,9 @@
       "maxTeamSize": 5,
       "creatorEmail": "hana@alexu.edu.eg",
       "requiredSkills": [
-        { "name": "Machine Learning", "requiredLevel": "Advanced", "isMandatory": true },
-        { "name": "Python", "requiredLevel": "Advanced", "isMandatory": true },
-        { "name": "UI/UX Design", "requiredLevel": "Intermediate", "isMandatory": true }
+        { "name": "Machine Learning", "requiredLevel": "Expert", "isMandatory": true, "requiredYearsOfExperience": 2.0 },
+        { "name": "Python", "requiredLevel": "Advanced", "isMandatory": true, "requiredYearsOfExperience": 2.0 },
+        { "name": "UI/UX Design", "requiredLevel": "Elementary", "isMandatory": false, "requiredYearsOfExperience": 0.5 }
       ],
       "members": [
         { "studentEmail": "hana@alexu.edu.eg", "role": "Leader" },
@@ -1845,8 +1845,8 @@
       "maxTeamSize": 5,
       "creatorEmail": "aya.hatem@ejust.edu.eg",
       "requiredSkills": [
-        { "name": "Python", "requiredLevel": "Intermediate", "isMandatory": true },
-        { "name": "Arduino", "requiredLevel": "Intermediate", "isMandatory": true },
+        { "name": "Python", "requiredLevel": "Proficient", "isMandatory": true, "requiredYearsOfExperience": 1.5 },
+        { "name": "Arduino", "requiredLevel": "Intermediate", "isMandatory": true, "requiredYearsOfExperience": 1.0 },
         { "name": "AWS", "requiredLevel": "Beginner", "isMandatory": false }
       ],
       "members": [

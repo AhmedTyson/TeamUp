@@ -8,8 +8,8 @@
 ---
 
 ## 1. Module Overview & Scope
-- **Skills Catalog:** Master technical and soft skills repository, student claimed skills with proficiency ratings (`Beginner`, `Intermediate`, `Advanced`). *(Verified & Done: T16)*
-- **Projects & Team Formation:** Project creation (creator is Lead), recruiting status, required skills matching. *(Verified & Done: T17)*
+- **Skills Catalog:** Master technical and soft skills repository, student claimed skills with 6-tier proficiency ratings (`Beginner`, `Elementary`, `Intermediate`, `Proficient`, `Advanced`, `Expert`). *(Verified & Done: T16)*
+- **Projects & Team Formation:** Project creation (creator is Lead), recruiting status, required skills (`requiredLevel`, `isMandatory`, optional `requiredYearsOfExperience`), and 50/20/30 candidate compatibility matching (`GET /api/v1/projects/{id}/recommendations`). *(Verified & Done: T17)*
 - **Applications:** Candidate application submission, acceptance (creates `ProjectMember`), rejection, and re-application via surrogate key with filtered index. *(Verified & Done: T18)*
 - **Task Management:** Sprint task board within projects (`Todo`, `InProgress`, `InReview`, `Done`), assignment to confirmed members, member removal unassigns tasks. *(Verified & Done: T19)*
 

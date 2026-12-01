@@ -46,6 +46,13 @@ public static class DependencyInjection
             .Bind(config.GetSection(RateLimitingOptions.SectionName))
             .ValidateDataAnnotations()
             .ValidateOnStart();
+        services.AddOptions<RecommendationOptions>()
+            .Bind(config.GetSection(RecommendationOptions.SectionName))
+            .ValidateDataAnnotations()
+            .Validate(
+                o => Math.Abs((o.SkillMatchWeight + o.ExperienceMatchWeight + o.TeamContributionWeight) - 1.0) <= 0.001,
+                "Recommendations candidate weights (SkillMatchWeight + ExperienceMatchWeight + TeamContributionWeight) must sum to 1.0.")
+            .ValidateOnStart();
 
         #endregion
 

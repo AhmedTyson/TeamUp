@@ -5,7 +5,8 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { projectsApi, skillsApi, PROFICIENCY_LEVELS, type ProficiencyLevel } from "@/api";
 import type { SkillDto } from "@/api";
-import { Button, ErrorBanner, Select } from "@/components/ui";
+import { Button, ErrorBanner, Select, StatusPill } from "@/components/ui";
+import { PROFICIENCY_LEVEL_LIST } from "@/lib/proficiencyLevels";
 import { queryKeys } from "@/lib/queryKeys";
 
 const createProjectSchema = z.object({
@@ -18,6 +19,7 @@ interface RequiredSkillDraft {
   skillId: number;
   requiredLevel: ProficiencyLevel;
   isMandatory: boolean;
+  requiredYearsOfExperience: number | null;
 }
 
 class ProjectSkillAttachError extends Error {
@@ -37,6 +39,7 @@ export function ProjectCreatePage() {
   const [maxTeamSize, setMaxTeamSize] = useState("4");
   const [skillId, setSkillId] = useState("");
   const [level, setLevel] = useState<ProficiencyLevel>(PROFICIENCY_LEVELS.Beginner);
+  const [requiredYears, setRequiredYears] = useState("");
   const [isMandatory, setIsMandatory] = useState(true);
   const [requiredSkills, setRequiredSkills] = useState<RequiredSkillDraft[]>([]);
   const [validationMessage, setValidationMessage] = useState("");
@@ -80,8 +83,18 @@ export function ProjectCreatePage() {
   const addSkill = () => {
     const selected = Number(skillId);
     if (!Number.isInteger(selected) || requiredSkills.some((item) => item.skillId === selected)) return;
-    setRequiredSkills((items) => [...items, { skillId: selected, requiredLevel: level, isMandatory }]);
+    const trimmedYears = requiredYears.trim();
+    const parsedYears = trimmedYears === "" ? null : Number(trimmedYears);
+    if (parsedYears !== null && (!Number.isFinite(parsedYears) || parsedYears < 0 || parsedYears > 50)) {
+      toast.error("Required years of experience must be between 0 and 50.");
+      return;
+    }
+    setRequiredSkills((items) => [
+      ...items,
+      { skillId: selected, requiredLevel: level, isMandatory, requiredYearsOfExperience: parsedYears },
+    ]);
     setSkillId("");
+    setRequiredYears("");
   };
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -124,7 +137,7 @@ export function ProjectCreatePage() {
             <p className="mt-1 text-xs text-white/50">Add skills now or later from the project workspace.</p>
           </div>
           {skillsQuery.isError && <ErrorBanner error={skillsQuery.error} title="Could not load skills" />}
-          <div className="grid gap-3 sm:grid-cols-[1.4fr_1fr_auto] sm:items-end">
+          <div className="grid gap-3 sm:grid-cols-[1.4fr_1fr_0.8fr_auto] sm:items-end">
             <Select
               label="Skill"
               value={skillId}
@@ -137,9 +150,22 @@ export function ProjectCreatePage() {
             <Select
               label="Required proficiency"
               value={level}
-              options={Object.values(PROFICIENCY_LEVELS).map((item) => ({ value: item, label: item }))}
+              options={PROFICIENCY_LEVEL_LIST.map((item) => ({ value: item, label: item }))}
               onChange={(event) => setLevel(event.target.value as ProficiencyLevel)}
             />
+            <label className="space-y-1.5 text-[13px] font-medium text-white/85">
+              <span>Min years (optional)</span>
+              <input
+                type="number"
+                min="0"
+                max="50"
+                step="0.5"
+                placeholder="Any"
+                value={requiredYears}
+                onChange={(event) => setRequiredYears(event.target.value)}
+                className="h-10 w-full rounded-xl border border-white/12 bg-[#14151c] px-3 text-sm text-white placeholder:text-white/35"
+              />
+            </label>
             <Button type="button" variant="secondary" disabled={!skillId} onClick={addSkill}>Add skill</Button>
           </div>
           <label className="inline-flex items-center gap-2 text-sm text-white/70">
@@ -147,8 +173,15 @@ export function ProjectCreatePage() {
             Mandatory skill
           </label>
           {requiredSkills.map((item) => (
-            <div key={item.skillId} className="flex items-center justify-between gap-3 rounded-xl bg-[#14151c] px-3 py-2 text-sm">
-              <span className="text-white">{skillName(item.skillId, skillsQuery.data ?? [])} · {item.requiredLevel} · {item.isMandatory ? "Mandatory" : "Preferred"}</span>
+            <div key={item.skillId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#14151c] px-3 py-2 text-sm">
+              <div className="flex flex-wrap items-center gap-2 text-white">
+                <span>{skillName(item.skillId, skillsQuery.data ?? [])}</span>
+                <StatusPill status={item.requiredLevel} showDot={false} className="px-2 py-0.5 text-[11px]" />
+                {item.requiredYearsOfExperience !== null && (
+                  <span className="text-xs text-white/60">{item.requiredYearsOfExperience}+ yrs</span>
+                )}
+                <span className="text-xs text-white/50">· {item.isMandatory ? "Mandatory" : "Preferred"}</span>
+              </div>
               <button type="button" className="text-xs text-red-300 no-underline transition-colors hover:text-red-200" onClick={() => setRequiredSkills((items) => items.filter((skill) => skill.skillId !== item.skillId))}>Remove</button>
             </div>
           ))}

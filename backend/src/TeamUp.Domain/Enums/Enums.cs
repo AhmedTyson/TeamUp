@@ -4,7 +4,16 @@ namespace TeamUp.Domain.Enums;
 
 public enum UserRole { Student, OrgAdmin, PlatformAdmin }
 
-public enum ProficiencyLevel { Beginner, Intermediate, Advanced }
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ProficiencyLevel
+{
+    Beginner = 0,
+    Elementary = 1,
+    Intermediate = 2,
+    Proficient = 3,
+    Advanced = 4,
+    Expert = 5
+}
 
 public enum ProjectStatus { Recruiting, InProgress, Completed, Archived }
 

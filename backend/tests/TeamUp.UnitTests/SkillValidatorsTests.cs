@@ -44,4 +44,19 @@ public class SkillValidatorsTests
         Assert.False(res.IsValid);
         Assert.Contains(res.Errors, e => e.PropertyName == "YearsOfExperience");
     }
+
+    [Theory]
+    [InlineData(ProficiencyLevel.Beginner, true)]
+    [InlineData(ProficiencyLevel.Elementary, true)]
+    [InlineData(ProficiencyLevel.Intermediate, true)]
+    [InlineData(ProficiencyLevel.Proficient, true)]
+    [InlineData(ProficiencyLevel.Advanced, true)]
+    [InlineData(ProficiencyLevel.Expert, true)]
+    [InlineData((ProficiencyLevel)99, false)]
+    public void ClaimSkill_ValidatesAllSixProficiencyLevels(ProficiencyLevel level, bool expectedValid)
+    {
+        var req = new ClaimSkillRequest(level, 1.5m);
+        var res = _claimValidator.Validate(req);
+        Assert.Equal(expectedValid, res.IsValid);
+    }
 }

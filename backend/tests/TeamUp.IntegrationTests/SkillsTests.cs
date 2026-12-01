@@ -100,4 +100,37 @@ public class SkillsTests(TeamUpApiFactory factory) : IClassFixture<TeamUpApiFact
         var deletedRead = await student.GetAsync($"/api/v1/skills/{createdSkill.SkillId}");
         Assert.Equal(HttpStatusCode.NotFound, deletedRead.StatusCode);
     }
+
+    [Fact]
+    public async Task ClaimSkill_SupportsNewProficiencyLevels_ElementaryProficientAndExpert()
+    {
+        var admin = CreateClientWithRole(902, "PlatformAdmin");
+        var email = $"sixlevel_{Guid.NewGuid():N}@teamup.test";
+        var regRes = await _anonymous.PostAsJsonAsync("/api/v1/auth/register",
+            new RegisterRequest("Six", "Level", email, "P@ssword123!", 3, factory.SeededFacultyId));
+        Assert.Equal(HttpStatusCode.Created, regRes.StatusCode);
+        var auth = await GetDataAsync<AuthResponse>(regRes);
+
+        var student = factory.CreateClient();
+        student.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.AccessToken);
+
+        var createRes = await admin.PostAsJsonAsync("/api/v1/skills",
+            new CreateSkillRequest($"GoLang_{Guid.NewGuid():N}", "Backend", "Go programming"));
+        Assert.Equal(HttpStatusCode.Created, createRes.StatusCode);
+        var skill = await GetDataAsync<SkillDto>(createRes);
+
+        foreach (var level in new[]
+        {
+            ProficiencyLevel.Elementary,
+            ProficiencyLevel.Proficient,
+            ProficiencyLevel.Expert
+        })
+        {
+            var res = await student.PutAsJsonAsync($"/api/v1/students/me/skills/{skill.SkillId}",
+                new ClaimSkillRequest(level, 2.5m), JsonOptions);
+            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+            var claimed = await GetDataAsync<StudentSkillDto>(res);
+            Assert.Equal(level, claimed.ProficiencyLevel);
+        }
+    }
 }

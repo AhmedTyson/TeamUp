@@ -6,6 +6,8 @@ using System.Text.Json.Serialization;
 using TeamUp.Application.Auth;
 using TeamUp.Application.Common.Models;
 using TeamUp.Application.Projects;
+using TeamUp.Application.Skills;
+using TeamUp.Domain.Enums;
 
 namespace TeamUp.IntegrationTests;
 
@@ -157,5 +159,68 @@ public class ProjectsTeamsTasksTests(TeamUpApiFactory factory) : IClassFixture<T
         var after = await afterRes.Content.ReadFromJsonAsync<BaseResponse<ProjectApplicationDto>>(JsonOptions);
         Assert.NotNull(after);
         Assert.Null(after.Data);
+    }
+
+    [Fact]
+    public async Task ProjectRequiredSkillsAndCandidateRecommendations_WorkEndToEndWithSixLevelsAndRequiredYears()
+    {
+        var admin = factory.CreateClient();
+        admin.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken(950, "admin_rec@teamup.test", "PlatformAdmin"));
+
+        var creator = await RegisterClientAsync("rec-creator");
+        var strongCandidate = await RegisterClientAsync("rec-expert");
+        var juniorCandidate = await RegisterClientAsync("rec-elem");
+
+        // Create a dedicated master skill so seeded students don't collide with ranking assertions.
+        var skillRes = await admin.PostAsJsonAsync("/api/v1/skills",
+            new CreateSkillRequest($"QuantumML_{Guid.NewGuid():N}", "AI", "Quantum ML pipelines"));
+        Assert.Equal(HttpStatusCode.Created, skillRes.StatusCode);
+        var skill = await GetDataAsync<SkillDto>(skillRes);
+
+        var createProject = await creator.PostAsJsonAsync("/api/v1/projects",
+            new CreateProjectRequest("Quantum Telemetry", "Recruiting squad for quantum ML", 4));
+        Assert.Equal(HttpStatusCode.Created, createProject.StatusCode);
+        var project = await GetDataAsync<ProjectDetailDto>(createProject);
+
+        var upsertSkill = await creator.PutAsJsonAsync(
+            $"/api/v1/projects/{project.ProjectId}/required-skills/{skill.SkillId}",
+            new UpsertRequiredSkillRequest(ProficiencyLevel.Proficient, true, 2.0m),
+            JsonOptions);
+        Assert.Equal(HttpStatusCode.NoContent, upsertSkill.StatusCode);
+
+        var reqSkillsRes = await creator.GetAsync($"/api/v1/projects/{project.ProjectId}/required-skills");
+        Assert.Equal(HttpStatusCode.OK, reqSkillsRes.StatusCode);
+        var reqSkills = await GetDataAsync<List<ProjectSkillDto>>(reqSkillsRes);
+        var savedSkill = Assert.Single(reqSkills);
+        Assert.Equal(ProficiencyLevel.Proficient, savedSkill.RequiredLevel);
+        Assert.Equal(2.0m, savedSkill.RequiredYearsOfExperience);
+
+        // Strong candidate claims Expert (3 yrs), junior claims Elementary (0.5 yrs).
+        Assert.Equal(HttpStatusCode.OK, (await strongCandidate.PutAsJsonAsync(
+            $"/api/v1/students/me/skills/{skill.SkillId}",
+            new ClaimSkillRequest(ProficiencyLevel.Expert, 3.0m),
+            JsonOptions)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await juniorCandidate.PutAsJsonAsync(
+            $"/api/v1/students/me/skills/{skill.SkillId}",
+            new ClaimSkillRequest(ProficiencyLevel.Elementary, 0.5m),
+            JsonOptions)).StatusCode);
+
+        // Non-creator is forbidden; unknown project returns 404.
+        Assert.Equal(HttpStatusCode.Forbidden, (await strongCandidate.GetAsync($"/api/v1/projects/{project.ProjectId}/recommendations")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await creator.GetAsync("/api/v1/projects/999999/recommendations")).StatusCode);
+
+        // Creator receives ranked candidates with expert ahead of elementary.
+        var recRes = await creator.GetAsync($"/api/v1/projects/{project.ProjectId}/recommendations?maxResults=10&minMatchPercentage=1");
+        Assert.Equal(HttpStatusCode.OK, recRes.StatusCode);
+        var recs = await GetDataAsync<List<CandidateRecommendationDto>>(recRes);
+
+        Assert.Equal(2, recs.Count);
+        Assert.Equal("rec-expert", recs[0].FirstName);
+        Assert.Equal(100, recs[0].MatchPercentage);
+        Assert.Equal("rec-elem", recs[1].FirstName);
+        Assert.True(recs[0].FinalScore > recs[1].FinalScore);
+        Assert.Contains(skill.Name, recs[0].FilledGaps);
     }
 }

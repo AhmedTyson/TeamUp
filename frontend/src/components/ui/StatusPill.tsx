@@ -59,6 +59,14 @@ const STATUS_VARIANT_MAP: Record<string, BadgeVariant> = {
   Student: "default",
   OrgAdmin: "info",
   PlatformAdmin: "accent",
+
+  // ProficiencyLevel
+  Beginner: "default",
+  Elementary: "outline",
+  Intermediate: "info",
+  Proficient: "success",
+  Advanced: "warning",
+  Expert: "accent",
 };
 
 const STATUS_LABEL_MAP: Record<string, string> = {

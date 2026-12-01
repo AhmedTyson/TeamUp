@@ -124,6 +124,16 @@ public class EgyptEcosystemSeedTests
         Assert.Contains(RecruitmentStage.CommitteeInterview, stages);
         Assert.Contains(RecruitmentStage.Accepted, stages);
 
+        // Verify all 6 ProficiencyLevel tiers and RequiredYearsOfExperience are populated in seeded data.
+        var studentSkillLevels = await db.StudentSkills.Select(ss => ss.ProficiencyLevel).Distinct().ToListAsync();
+        var projectReqLevels = await db.ProjectRequiredSkills.Select(rs => rs.RequiredLevel).Distinct().ToListAsync();
+        foreach (var level in Enum.GetValues<ProficiencyLevel>())
+        {
+            Assert.Contains(level, studentSkillLevels);
+            Assert.Contains(level, projectReqLevels);
+        }
+        Assert.True(await db.ProjectRequiredSkills.AnyAsync(rs => rs.RequiredYearsOfExperience > 0m));
+
         // AAA Immutable AuditLog marker + absence of synthetic test copy
         var seedAuditLogs = await db.AuditLogs
             .Where(a => a.Action == DbSeeder.EcosystemSeedAction && a.EntityType == DbSeeder.EcosystemSeedEntityType)

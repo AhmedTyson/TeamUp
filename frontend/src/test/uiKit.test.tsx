@@ -69,6 +69,21 @@ describe("Handshake UI primitive kit", () => {
     expect(screen.getByText("Waitlisted")).toBeInTheDocument();
   });
 
+  it("renders StatusPill for all 6 proficiency levels", () => {
+    const levels = ["Beginner", "Elementary", "Intermediate", "Proficient", "Advanced", "Expert"];
+    render(
+      <div>
+        {levels.map((level) => (
+          <StatusPill key={level} status={level} />
+        ))}
+      </div>,
+    );
+
+    for (const level of levels) {
+      expect(screen.getByText(level)).toBeInTheDocument();
+    }
+  });
+
   it("renders public /images/people Avatar src and falls back to initials when unsafe", () => {
     const { rerender } = render(
       <div>

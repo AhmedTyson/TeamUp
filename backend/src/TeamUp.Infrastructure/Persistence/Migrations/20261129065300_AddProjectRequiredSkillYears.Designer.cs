@@ -18,7 +18,8 @@ partial class _20261129065300_AddProjectRequiredSkillYears
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
     {
-#pragma warning disable 612, 618        modelBuilder
+#pragma warning disable 612, 618
+        modelBuilder
             .HasAnnotation("ProductVersion", "11.0.0")
             .HasAnnotation("Relational:MaxIdentifierLength", 128);
 

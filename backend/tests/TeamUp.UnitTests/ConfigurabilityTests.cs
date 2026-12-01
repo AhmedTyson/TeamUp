@@ -161,3 +161,52 @@ public sealed class AdminOptionsConfigTests
         Assert.False(options.AllowRuntimePlatformAdminPromotion);
     }
 }
+
+public sealed class RecommendationOptionsTests
+{
+    [Fact]
+    public void Defaults_PreserveShipped502030Model()
+    {
+        var options = new RecommendationOptions();
+        Assert.Equal(0.50, options.SkillMatchWeight);
+        Assert.Equal(0.20, options.ExperienceMatchWeight);
+        Assert.Equal(0.30, options.TeamContributionWeight);
+        Assert.Equal(2.0, options.MandatorySkillWeight);
+        Assert.Equal(1.0, options.OptionalSkillWeight);
+        Assert.Equal(20, options.MaxCandidateResults);
+    }
+
+    [Fact]
+    public void ComputeCandidateCompatibilityScore_RespectsConfiguredWeights()
+    {
+        var required = new[]
+        {
+            new ProjectRecommendationService.RequiredSkillRequirement(1, "C#", ProficiencyLevel.Expert, true, 4m)
+        };
+        var teamBaseline = new Dictionary<int, double> { [1] = ProficiencyLevel.Expert.ToNumericRank() };
+        var candidate = new Dictionary<int, ProjectRecommendationService.CandidateSkillInput>
+        {
+            [1] = new("C#", ProficiencyLevel.Expert, 1m) // 100% skill, 25% exp, 0% team contribution
+        };
+
+        var expHeavy = new RecommendationOptions
+        {
+            SkillMatchWeight = 0.20,
+            ExperienceMatchWeight = 0.70,
+            TeamContributionWeight = 0.10
+        };
+        var skillHeavy = new RecommendationOptions
+        {
+            SkillMatchWeight = 0.80,
+            ExperienceMatchWeight = 0.10,
+            TeamContributionWeight = 0.10
+        };
+
+        var expResult = ProjectRecommendationService.ComputeCandidateCompatibilityScore(candidate, teamBaseline, required, expHeavy);
+        var skillResult = ProjectRecommendationService.ComputeCandidateCompatibilityScore(candidate, teamBaseline, required, skillHeavy);
+
+        Assert.Equal(37.5, expResult.FinalScore);   // 100*0.20 + 25*0.70 + 0*0.10
+        Assert.Equal(82.5, skillResult.FinalScore); // 100*0.80 + 25*0.10 + 0*0.10
+        Assert.True(skillResult.FinalScore > expResult.FinalScore);
+    }
+}

@@ -273,4 +273,122 @@ describe("M2 Ossama skills and project workflows", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(removeSpy).toHaveBeenCalledWith(4));
   });
+
+  it("renders all 6 proficiency levels and preserves requiredYearsOfExperience on inline edits", async () => {
+    const projectWithSkills: ProjectDetailDto = {
+      ...PROJECT,
+      requiredSkills: [
+        {
+          skillId: 5,
+          name: "Python",
+          category: "Backend",
+          requiredLevel: PROFICIENCY_LEVELS.Proficient,
+          isMandatory: true,
+          requiredYearsOfExperience: 2.5,
+        },
+      ],
+    };
+    vi.spyOn(workspacesApi, "projectWorkspace").mockResolvedValue({
+      project: projectWithSkills,
+      isCreator: true,
+      isMember: true,
+      applications: [],
+      myApplication: null,
+      tasks: [],
+      mySkills: [
+        {
+          skillId: 5,
+          name: "Python",
+          category: "Backend",
+          proficiencyLevel: PROFICIENCY_LEVELS.Elementary,
+          yearsOfExperience: 1,
+        },
+      ],
+      availableSkills: [
+        { skillId: 6, name: "Rust", category: "Systems", description: null },
+      ],
+    });
+    const setSkillSpy = vi.spyOn(projectsApi, "setRequiredSkill").mockResolvedValue();
+
+    renderProject();
+
+    const levelSelect = await screen.findByLabelText("Required level for Python");
+    const optionValues = Array.from(levelSelect.querySelectorAll("option")).map((o) => o.value);
+    expect(optionValues).toEqual([
+      "Beginner",
+      "Elementary",
+      "Intermediate",
+      "Proficient",
+      "Advanced",
+      "Expert",
+    ]);
+    expect(screen.getByText("Below level (Elementary)")).toBeInTheDocument();
+
+    fireEvent.change(levelSelect, { target: { value: PROFICIENCY_LEVELS.Expert } });
+    await waitFor(() => {
+      expect(setSkillSpy).toHaveBeenCalledWith(PROJECT.projectId, 5, {
+        requiredLevel: PROFICIENCY_LEVELS.Expert,
+        isMandatory: true,
+        requiredYearsOfExperience: 2.5,
+      });
+    });
+  });
+
+  it("loads Creator-only Recommended Candidates tab with compatibility scores and filled gaps", async () => {
+    const projectWithSkill: ProjectDetailDto = {
+      ...PROJECT,
+      requiredSkills: [
+        {
+          skillId: 5,
+          name: "Python",
+          category: "Backend",
+          requiredLevel: PROFICIENCY_LEVELS.Proficient,
+          isMandatory: true,
+          requiredYearsOfExperience: 2,
+        },
+      ],
+    };
+    vi.spyOn(workspacesApi, "projectWorkspace").mockResolvedValue({
+      project: projectWithSkill,
+      isCreator: true,
+      isMember: true,
+      applications: [],
+      myApplication: null,
+      tasks: [],
+      mySkills: [],
+      availableSkills: [],
+    });
+    const recSpy = vi.spyOn(projectsApi, "getRecommendations").mockResolvedValue([
+      {
+        studentId: 21,
+        firstName: "Salma",
+        lastName: "Khaled",
+        academicYear: 4,
+        universityName: "Cairo University",
+        facultyName: "FCAI",
+        photoUrl: null,
+        matchPercentage: 94,
+        skillMatchScore: 100,
+        experienceMatchScore: 100,
+        teamContributionScore: 80,
+        finalScore: 94,
+        matchedSkills: ["Python"],
+        missingSkills: [],
+        addedSkills: ["Machine Learning"],
+        filledGaps: ["Python"],
+      },
+    ]);
+
+    renderProject();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Recommended candidates" }));
+    expect(await screen.findByText("Salma Khaled")).toBeInTheDocument();
+    expect(screen.getByText("94% match")).toBeInTheDocument();
+    expect(screen.getByText("Fills team gaps:")).toBeInTheDocument();
+    expect(recSpy).toHaveBeenCalledWith(
+      PROJECT.projectId,
+      { maxResults: 10, minMatchPercentage: 1 },
+      expect.any(AbortSignal),
+    );
+  });
 });

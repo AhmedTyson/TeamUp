@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261126232753_AddStudentEmailVerification";
+    public override string LastMigrationId => "20261201191814_ExpandProficiencyLevelsToSix";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -945,7 +945,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.ToTable("ProjectRequiredSkill", t =>
                     {
-                        t.HasCheckConstraint("CK_ProjectRequiredSkill_RequiredLevel", "[RequiredLevel] IN ('Beginner', 'Intermediate', 'Advanced')");
+                        t.HasCheckConstraint("CK_ProjectRequiredSkill_RequiredLevel", "[RequiredLevel] IN ('Beginner', 'Elementary', 'Intermediate', 'Proficient', 'Advanced', 'Expert')");
 
                         t.HasCheckConstraint("CK_ProjectRequiredSkill_RequiredYears", "[RequiredYearsOfExperience] IS NULL OR [RequiredYearsOfExperience] >= 0");
                     });
@@ -1402,7 +1402,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.ToTable("StudentSkill", t =>
                     {
-                        t.HasCheckConstraint("CK_StudentSkill_ProficiencyLevel", "[ProficiencyLevel] IN ('Beginner', 'Intermediate', 'Advanced')");
+                        t.HasCheckConstraint("CK_StudentSkill_ProficiencyLevel", "[ProficiencyLevel] IN ('Beginner', 'Elementary', 'Intermediate', 'Proficient', 'Advanced', 'Expert')");
 
                         t.HasCheckConstraint("CK_StudentSkill_Years", "[YearsOfExperience] >= 0");
                     });

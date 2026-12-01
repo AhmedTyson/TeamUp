@@ -20,7 +20,7 @@ M2 owns the core student collaboration loop: discovering projects by skill and s
 | `/skills` | Auth | Master Skill Catalog grouped/filtered by `category` & `search`, personal **"My Claimed Skills"** drawer/tab (`ProficiencyLevel` + `yearsOfExperience`), plus `PlatformAdmin` Create/Edit/Delete skill modals |
 | `/projects` | Auth | Project Discovery Hub (Handshake dark spotlight cards with team capacity meters `teamSize / maxTeamSize`, status pills, keyword/status/skillId filters, pagination, and **Create Project** CTA) |
 | `/projects/new` | Auth | Dedicated Create Project wizard (Title, Description, MaxTeamSize + immediate step to attach Required Skills) |
-| `/projects/:id` | Auth | Tabbed Project Workspace: **Overview & Required Skills**, **Team Roster & Roles**, **Applications**, and **Sprint Kanban Board** (`Todo` → `InProgress` → `InReview` → `Done`) |
+| `/projects/:id` | Auth | Tabbed Project Workspace: **Overview & Required Skills** (6 proficiency tiers + optional required years), **Team Roster & Roles**, **Applications**, Creator-only **Recommended Candidates** (50/20/30 scores & team gaps), and **Sprint Kanban Board** (`Todo` → `InProgress` → `InReview` → `Done`) |
 
 ---
 
@@ -42,8 +42,9 @@ M2 owns the core student collaboration loop: discovering projects by skill and s
 | **Projects** | `PATCH` | `/api/v1/projects/{id}` | Creator/Lead → `200` (status `Completed` awards delivery XP) |
 | **Projects** | `DELETE` | `/api/v1/projects/{id}` | Creator/Lead/Admin → `204` |
 | **Required Skills** | `GET` | `/api/v1/projects/{id}/required-skills` | Auth |
-| **Required Skills** | `PUT` | `/api/v1/projects/{id}/required-skills/{skillId}` | Creator/Lead · `{ requiredLevel, isMandatory }` → `204` |
+| **Required Skills** | `PUT` | `/api/v1/projects/{id}/required-skills/{skillId}` | Creator/Lead · `{ requiredLevel, isMandatory, requiredYearsOfExperience }` → `204` |
 | **Required Skills** | `DELETE` | `/api/v1/projects/{id}/required-skills/{skillId}` | Creator/Lead → `204` |
+| **Recommendations** | `GET` | `/api/v1/projects/{id}/recommendations` | Creator · `?maxResults=&minMatchPercentage=` → `200 CandidateRecommendationDto[]` |
 | **Project Members** | `GET` | `/api/v1/projects/{id}/members` | Auth |
 | **Project Members** | `PATCH` | `/api/v1/projects/{id}/members/{studentId}` | Creator/Lead · `{ role }` → `204` |
 | **Project Members** | `DELETE` | `/api/v1/projects/{id}/members/{studentId}` | Creator/Lead or Self leave → `204` (unassigns member's tasks) |
