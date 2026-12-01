@@ -54,7 +54,7 @@ public static class DbSeeder
         var existingAdmin = await db.Students.FirstOrDefaultAsync(s => s.Email == "admin@teamup.local", ct);
         if (existingAdmin is null)
         {
-            var admin = new Student
+            existingAdmin = new Student
             {
                 Email = "admin@teamup.local",
                 PasswordHash = adminPasswordHash,
@@ -66,13 +66,13 @@ public static class DbSeeder
                 SecurityStamp = Guid.NewGuid(),
                 EmailVerifiedAtUtc = null,
             };
-            db.Students.Add(admin);
+            db.Students.Add(existingAdmin);
             await db.SaveChangesAsync(ct);
 
             db.AuditLogs.Add(new AuditLog
             {
-                ActorStudentId = admin.StudentId,
-                ActorEmail = admin.Email,
+                ActorStudentId = existingAdmin.StudentId,
+                ActorEmail = existingAdmin.Email,
                 Action = "SeedInitialized",
                 EntityType = "University",
                 EntityId = firstFaculty.UniversityId.ToString(),
@@ -88,6 +88,8 @@ public static class DbSeeder
             existingAdmin.EmailVerifiedAtUtc = null;
             await db.SaveChangesAsync(ct);
         }
+
+        await EnsureAdminShowcaseProjectAsync(db, existingAdmin.StudentId, ct);
 
         if (!isDevelopment)
             return;
@@ -175,6 +177,15 @@ public static class DbSeeder
         await SyncProjectsAsync(db, data.Projects, studentsByEmail, ct);
         await SyncEventsAsync(db, data.Events, orgsByName, studentsByEmail, ct);
         await SyncMembershipApplicationsAsync(db, data.MembershipApplications, orgsByName, studentsByEmail, ct);
+
+        var existingAdminId = await db.Students
+            .Where(s => s.Email == "admin@teamup.local")
+            .Select(s => (int?)s.StudentId)
+            .FirstOrDefaultAsync(ct);
+        if (existingAdminId.HasValue)
+        {
+            await EnsureAdminShowcaseProjectAsync(db, existingAdminId.Value, ct);
+        }
 
         var auditExists = await db.AuditLogs.AnyAsync(
             a => a.EntityType == EcosystemSeedEntityType
@@ -909,6 +920,86 @@ public static class DbSeeder
                     Message = app.Message,
                     Status = appStatus,
                     AppliedAt = DateTime.UtcNow.AddDays(-2),
+                });
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Ensures the bootstrap PlatformAdmin account owns a recruiting showcase project with 6-level required skills
+    /// and experience requirements so the Creator-only Recommended Candidates tab works out of the box in Production.
+    /// </summary>
+    private static async Task EnsureAdminShowcaseProjectAsync(AppDbContext db, int adminStudentId, CancellationToken ct)
+    {
+        const string ShowcaseTitle = "TeamUp Cross-Campus AI & Web Squad";
+
+        var project = await db.Projects
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .FirstOrDefaultAsync(p => p.Title == ShowcaseTitle, ct);
+
+        if (project is null)
+        {
+            project = new Project
+            {
+                Title = ShowcaseTitle,
+                Description = "Flagship cross-university collaboration squad matching Python AI, React frontend, and DevOps builders across Egyptian campuses.",
+                Status = ProjectStatus.Recruiting,
+                MaxTeamSize = 5,
+                CreatorId = adminStudentId,
+                CreatedAt = DateTime.UtcNow.AddDays(-5),
+            };
+            db.Projects.Add(project);
+            await db.SaveChangesAsync(ct);
+        }
+        else if (project.DeletedAt is not null)
+        {
+            return;
+        }
+
+        if (!await db.ProjectMembers.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .AnyAsync(m => m.ProjectId == project.ProjectId && m.StudentId == adminStudentId, ct))
+        {
+            db.ProjectMembers.Add(new ProjectMember
+            {
+                ProjectId = project.ProjectId,
+                StudentId = adminStudentId,
+                Role = "Team Lead",
+                JoinedAt = DateTime.UtcNow.AddDays(-5),
+            });
+        }
+
+        var requiredDefs = new (string Name, ProficiencyLevel Level, bool IsMandatory, decimal? Years)[]
+        {
+            ("Python", ProficiencyLevel.Proficient, true, 2.0m),
+            ("React", ProficiencyLevel.Intermediate, true, 1.5m),
+            ("Docker", ProficiencyLevel.Elementary, false, 0.5m),
+        };
+
+        var skillNames = requiredDefs.Select(r => r.Name).ToArray();
+        var skills = await db.Skills
+            .Where(s => skillNames.Contains(s.Name))
+            .ToDictionaryAsync(s => s.Name, StringComparer.OrdinalIgnoreCase, ct);
+
+        var existingSkillIds = (await db.ProjectRequiredSkills
+                .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(rs => rs.ProjectId == project.ProjectId)
+                .Select(rs => rs.SkillId)
+                .ToListAsync(ct))
+            .ToHashSet();
+
+        foreach (var (name, level, isMandatory, years) in requiredDefs)
+        {
+            if (skills.TryGetValue(name, out var skill) && existingSkillIds.Add(skill.SkillId))
+            {
+                db.ProjectRequiredSkills.Add(new ProjectRequiredSkill
+                {
+                    ProjectId = project.ProjectId,
+                    SkillId = skill.SkillId,
+                    RequiredLevel = level,
+                    IsMandatory = isMandatory,
+                    RequiredYearsOfExperience = years,
                 });
             }
         }

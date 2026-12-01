@@ -169,4 +169,36 @@ public class EgyptEcosystemSeedTests
         Assert.True(verifiedCount > 20, $"Expected > 20 verified seeded students, got {verifiedCount}");
         Assert.True(unverifiedCount >= 2, $"Expected >= 2 unverified accounts including credential testers, got {unverifiedCount}");
     }
+
+    [Fact]
+    public async Task SeedAsync_InProductionMode_CreatesRecruitingShowcaseProjectForAdminWithSixLevelSkills()
+    {
+        using var conn = new SqliteConnection("DataSource=:memory:");
+        await conn.OpenAsync();
+        await using var db = CreateSqliteDb(conn);
+
+        var hasher = new PasswordHasher<Student>();
+        var prodAdminHash = hasher.HashPassword(new Student { Email = "admin@teamup.local" }, "ProdStrongPass2026!");
+        await DbSeeder.SeedAsync(db, prodAdminHash, isDevelopment: false);
+
+        var admin = await db.Students.SingleAsync(s => s.Email == "admin@teamup.local");
+        var showcase = await db.Projects
+            .Include(p => p.Members)
+            .SingleAsync(p => p.Title == "TeamUp Cross-Campus AI & Web Squad");
+
+        Assert.Equal(admin.StudentId, showcase.CreatorId);
+        Assert.Equal(ProjectStatus.Recruiting, showcase.Status);
+        Assert.Contains(showcase.Members, m => m.StudentId == admin.StudentId);
+
+        var reqSkills = await db.ProjectRequiredSkills
+            .Where(rs => rs.ProjectId == showcase.ProjectId)
+            .ToListAsync();
+        Assert.Equal(3, reqSkills.Count);
+        Assert.Contains(reqSkills, rs => rs.RequiredLevel == ProficiencyLevel.Proficient && rs.RequiredYearsOfExperience == 2.0m);
+        Assert.Contains(reqSkills, rs => rs.RequiredLevel == ProficiencyLevel.Elementary && rs.RequiredYearsOfExperience == 0.5m);
+
+        // Idempotent re-sync in production preserves the single showcase project.
+        await DbSeeder.SyncEcosystemCatalogAsync(db, isDevelopment: false, forceSync: true);
+        Assert.Equal(1, await db.Projects.CountAsync(p => p.Title == "TeamUp Cross-Campus AI & Web Squad"));
+    }
 }
