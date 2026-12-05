@@ -1,10 +1,20 @@
 /**
- * @date 2026-11-22
- * @purpose Filterable, paginated immutable AuditLog viewer with structured field-by-field diff table and Raw JSON snapshot inspection (STRIDE THR-R-01).
+ * @date 2026-12-06
+ * @purpose Immutable AuditLog viewer with dynamic action/entity facets, date range, entity ID, keyword search, streaming CSV/JSON export, URL sync, and keyboard-navigable diff modal.
  */
-import { ClipboardList, Eye, FilterX } from "lucide-react";
-import { useState } from "react";
-import type { AuditLogItem } from "@/api";
+import {
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
+  Download,
+  Eye,
+  FileJson,
+  FilterX,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { toast } from "sonner";
+import { adminApi, type AuditLogItem } from "@/api";
 import {
   Badge,
   Button,
@@ -14,26 +24,35 @@ import {
   Input,
   Modal,
   Pagination,
+  SearchInput,
   Select,
   type DataTableColumn,
   type SelectOption,
 } from "@/components/ui";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { cn } from "@/lib/cn";
+import { triggerBlobDownload, triggerFileDownload } from "@/lib/downloadFile";
 import { computeJsonDiffEntries, formatDateTime } from "@/lib/formatters";
 import { AdminConsoleLayout } from "../components/AdminConsoleLayout";
-import { useAuditLogsQuery } from "../hooks/useAdminHooks";
+import { useAuditLogFacetsQuery, useAuditLogsQuery } from "../hooks/useAdminHooks";
 
-const ENTITY_TYPE_OPTIONS: readonly SelectOption[] = [
-  { value: "", label: "All Entity Types" },
-  { value: "Student", label: "Student" },
-  { value: "University", label: "University" },
-  { value: "Faculty", label: "Faculty" },
-  { value: "Skill", label: "Skill" },
-  { value: "Project", label: "Project" },
-  { value: "Organization", label: "Organization" },
-  { value: "Event", label: "Event" },
-  { value: "Badge", label: "Badge" },
-];
+const BASE_ENTITY_TYPES = [
+  "Student",
+  "University",
+  "Faculty",
+  "Skill",
+  "Project",
+  "ProjectInvitation",
+  "Organization",
+  "OrganizationCreationRequest",
+  "OrganizationMember",
+  "OrganizationUnit",
+  "Event",
+  "SessionAttendance",
+  "Badge",
+  "ScoreTransaction",
+  "Communication",
+] as const;
 
 function formatJsonValue(raw: string | null): string {
   if (!raw) {
@@ -47,27 +66,144 @@ function formatJsonValue(raw: string | null): string {
 }
 
 export function AdminAuditLogsPage() {
-  const [actionFilter, setActionFilter] = useState("");
-  const [entityTypeFilter, setEntityTypeFilter] = useState("");
-  const [actorIdInput, setActorIdInput] = useState("");
-  const [page, setPage] = useState(1);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [actionFilter, setActionFilter] = useState(searchParams.get("action") ?? "");
+  const [entityTypeFilter, setEntityTypeFilter] = useState(searchParams.get("entityType") ?? "");
+  const [actorIdInput, setActorIdInput] = useState(searchParams.get("actorStudentId") ?? "");
+  const [entityIdInput, setEntityIdInput] = useState(searchParams.get("entityId") ?? "");
+  const [fromDate, setFromDate] = useState(searchParams.get("from") ?? "");
+  const [toDate, setToDate] = useState(searchParams.get("to") ?? "");
+  const [searchInput, setSearchInput] = useState(searchParams.get("search") ?? "");
+  const debouncedSearch = useDebouncedValue(searchInput, 300);
+  const debouncedAction = useDebouncedValue(actionFilter, 250);
+  const [page, setPage] = useState(
+    Math.max(1, Number.parseInt(searchParams.get("page") ?? "1", 10) || 1),
+  );
   const [pageSize, setPageSize] = useState(20);
   const [selectedLog, setSelectedLog] = useState<AuditLogItem | null>(null);
+  const [isExportingCsv, setIsExportingCsv] = useState(false);
+
+  const facetsQuery = useAuditLogFacetsQuery();
+
+  const entityTypeOptions = useMemo<SelectOption[]>(() => {
+    const merged = Array.from(
+      new Set([...BASE_ENTITY_TYPES, ...(facetsQuery.data?.entityTypes ?? [])]),
+    ).sort((a, b) => a.localeCompare(b));
+    return [
+      { value: "", label: "All Entity Types" },
+      ...merged.map((t) => ({ value: t, label: t })),
+    ];
+  }, [facetsQuery.data?.entityTypes]);
+
+  const actionSuggestions = facetsQuery.data?.actions ?? [];
 
   const parsedActorId = Number.parseInt(actorIdInput.trim(), 10);
+  const filterParams = useMemo(
+    () => ({
+      action: debouncedAction.trim() || undefined,
+      entityType: entityTypeFilter || undefined,
+      actorStudentId:
+        Number.isInteger(parsedActorId) && parsedActorId > 0 ? parsedActorId : undefined,
+      entityId: entityIdInput.trim() || undefined,
+      from: fromDate ? new Date(`${fromDate}T00:00:00Z`).toISOString() : undefined,
+      to: toDate ? new Date(`${toDate}T23:59:59Z`).toISOString() : undefined,
+      search: debouncedSearch.trim() || undefined,
+    }),
+    [debouncedAction, entityTypeFilter, parsedActorId, entityIdInput, fromDate, toDate, debouncedSearch],
+  );
+
+  const activeFilterCount = [
+    actionFilter.trim(),
+    entityTypeFilter,
+    actorIdInput.trim(),
+    entityIdInput.trim(),
+    fromDate,
+    toDate,
+    searchInput.trim(),
+  ].filter(Boolean).length;
+
+  useEffect(() => {
+    const next = new URLSearchParams();
+    if (actionFilter.trim()) next.set("action", actionFilter.trim());
+    if (entityTypeFilter) next.set("entityType", entityTypeFilter);
+    if (actorIdInput.trim()) next.set("actorStudentId", actorIdInput.trim());
+    if (entityIdInput.trim()) next.set("entityId", entityIdInput.trim());
+    if (fromDate) next.set("from", fromDate);
+    if (toDate) next.set("to", toDate);
+    if (searchInput.trim()) next.set("search", searchInput.trim());
+    if (page > 1) next.set("page", String(page));
+    setSearchParams(next, { replace: true });
+  }, [
+    actionFilter,
+    entityTypeFilter,
+    actorIdInput,
+    entityIdInput,
+    fromDate,
+    toDate,
+    searchInput,
+    page,
+    setSearchParams,
+  ]);
+
   const auditLogsQuery = useAuditLogsQuery({
-    action: actionFilter.trim() || undefined,
-    entityType: entityTypeFilter || undefined,
-    actorStudentId: Number.isInteger(parsedActorId) && parsedActorId > 0 ? parsedActorId : undefined,
+    ...filterParams,
     page,
     pageSize,
   });
+
+  const rows = auditLogsQuery.data?.items ?? [];
+  const selectedIdx = selectedLog
+    ? rows.findIndex((r) => r.auditLogId === selectedLog.auditLogId)
+    : -1;
+
+  // Keyboard ArrowLeft / ArrowRight navigation inside diff modal.
+  useEffect(() => {
+    if (!selectedLog || selectedIdx < 0) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "ArrowLeft" && selectedIdx > 0) {
+        e.preventDefault();
+        setSelectedLog(rows[selectedIdx - 1] ?? null);
+      } else if (e.key === "ArrowRight" && selectedIdx < rows.length - 1) {
+        e.preventDefault();
+        setSelectedLog(rows[selectedIdx + 1] ?? null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedLog, selectedIdx, rows]);
 
   const clearFilters = () => {
     setActionFilter("");
     setEntityTypeFilter("");
     setActorIdInput("");
+    setEntityIdInput("");
+    setFromDate("");
+    setToDate("");
+    setSearchInput("");
     setPage(1);
+  };
+
+  const handleExportCsv = async () => {
+    setIsExportingCsv(true);
+    try {
+      const { blob, fileName } = await adminApi.exportAuditLogsCsv(filterParams);
+      triggerBlobDownload(blob, fileName);
+      toast.success(`Exported ${fileName}`);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Could not export audit logs CSV.");
+    } finally {
+      setIsExportingCsv(false);
+    }
+  };
+
+  const handleExportJson = () => {
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+    triggerFileDownload(
+      JSON.stringify(rows, null, 2),
+      `teamup-audit-logs-page-${page}-${stamp}.json`,
+      "application/json;charset=utf-8",
+    );
+    toast.success(`Exported ${rows.length} audit entry(ies) as JSON.`);
   };
 
   const columns: DataTableColumn<AuditLogItem>[] = [
@@ -75,7 +211,7 @@ export function AdminAuditLogsPage() {
       key: "occurredAt",
       header: "Timestamp",
       cell: (row) => (
-        <span className="font-mono text-xs text-[#9ca3af] tabular-nums whitespace-nowrap">
+        <span className="whitespace-nowrap font-mono text-xs text-[#9ca3af] tabular-nums">
           {formatDateTime(row.occurredAt)}
         </span>
       ),
@@ -100,10 +236,7 @@ export function AdminAuditLogsPage() {
       header: "Administrator",
       cell: (row) => (
         <div className="text-xs">
-          <p
-            title={row.actorEmail ?? "System"}
-            className="max-w-[200px] truncate text-white/90"
-          >
+          <p title={row.actorEmail ?? "System"} className="max-w-[200px] truncate text-white/90">
             {row.actorEmail ?? "System"}
           </p>
         </div>
@@ -141,50 +274,122 @@ export function AdminAuditLogsPage() {
   return (
     <AdminConsoleLayout
       title="Activity Log"
-      description="Review administrative actions and changes across universities, faculties, and roles."
+      description="Inspect immutable audit records across universities, faculties, roles, invitations, and restores."
       actions={
-        <Button
-          variant="secondary"
-          size="sm"
-          leftIcon={<FilterX className="size-3.5" aria-hidden="true" />}
-          onClick={clearFilters}
-        >
-          Reset Filters
-        </Button>
+        <>
+          <Button
+            variant="outline"
+            size="sm"
+            isLoading={isExportingCsv}
+            leftIcon={<Download className="size-3.5" aria-hidden="true" />}
+            onClick={() => void handleExportCsv()}
+          >
+            Export CSV
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={rows.length === 0}
+            leftIcon={<FileJson className="size-3.5" aria-hidden="true" />}
+            onClick={handleExportJson}
+          >
+            JSON
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<FilterX className="size-3.5" aria-hidden="true" />}
+            onClick={clearFilters}
+          >
+            Reset Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+          </Button>
+        </>
       }
     >
-      <div className="grid gap-3 rounded-2xl border border-white/[0.085] bg-[#1b1d26] p-4 sm:grid-cols-3">
-        <Input
-          label="Action"
-          placeholder="e.g. RoleChanged, EntityRestored"
-          value={actionFilter}
-          onChange={(e) => {
-            setActionFilter(e.target.value);
-            setPage(1);
-          }}
-        />
+      <div className="space-y-3 rounded-2xl border border-white/[0.085] bg-[#1b1d26] p-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="sm:col-span-2 lg:col-span-1">
+            <label className="mb-1.5 block text-[13px] font-medium text-white/85">Search</label>
+            <SearchInput
+              value={searchInput}
+              onChange={(val) => {
+                setSearchInput(val);
+                setPage(1);
+              }}
+              placeholder="Actor email, payload, ID…"
+            />
+          </div>
 
-        <Select
-          label="Entity Type"
-          value={entityTypeFilter}
-          options={ENTITY_TYPE_OPTIONS}
-          onChange={(e) => {
-            setEntityTypeFilter(e.target.value);
-            setPage(1);
-          }}
-        />
+          <div>
+            <Input
+              label="Action"
+              list="audit-action-facets"
+              placeholder="e.g. RoleChanged, EntityRestored"
+              value={actionFilter}
+              onChange={(e) => {
+                setActionFilter(e.target.value);
+                setPage(1);
+              }}
+            />
+            <datalist id="audit-action-facets">
+              {actionSuggestions.map((act) => (
+                <option key={act} value={act} />
+              ))}
+            </datalist>
+          </div>
 
-        <Input
-          label="Administrator ID"
-          type="number"
-          min={1}
-          placeholder="e.g. 1"
-          value={actorIdInput}
-          onChange={(e) => {
-            setActorIdInput(e.target.value);
-            setPage(1);
-          }}
-        />
+          <Select
+            label="Entity Type"
+            value={entityTypeFilter}
+            options={entityTypeOptions}
+            onChange={(e) => {
+              setEntityTypeFilter(e.target.value);
+              setPage(1);
+            }}
+          />
+
+          <Input
+            label="Administrator ID"
+            type="number"
+            min={1}
+            placeholder="e.g. 1"
+            value={actorIdInput}
+            onChange={(e) => {
+              setActorIdInput(e.target.value);
+              setPage(1);
+            }}
+          />
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Input
+            label="Entity ID"
+            placeholder="Exact record ID (e.g. 42)"
+            value={entityIdInput}
+            onChange={(e) => {
+              setEntityIdInput(e.target.value);
+              setPage(1);
+            }}
+          />
+          <Input
+            label="From date (UTC)"
+            type="date"
+            value={fromDate}
+            onChange={(e) => {
+              setFromDate(e.target.value);
+              setPage(1);
+            }}
+          />
+          <Input
+            label="To date (UTC)"
+            type="date"
+            value={toDate}
+            onChange={(e) => {
+              setToDate(e.target.value);
+              setPage(1);
+            }}
+          />
+        </div>
       </div>
 
       {auditLogsQuery.isError && (
@@ -198,7 +403,7 @@ export function AdminAuditLogsPage() {
 
       <DataTable
         columns={columns}
-        data={auditLogsQuery.data?.items ?? []}
+        data={rows}
         keyExtractor={(row) => row.auditLogId}
         isLoading={auditLogsQuery.isPending}
         emptyState={
@@ -239,6 +444,35 @@ export function AdminAuditLogsPage() {
           selectedLog
             ? `${selectedLog.entityType} #${selectedLog.entityId} · ${formatDateTime(selectedLog.occurredAt)} · IP: ${selectedLog.clientIp ?? "N/A"}`
             : undefined
+        }
+        footer={
+          selectedIdx >= 0 ? (
+            <div className="flex w-full items-center justify-between gap-2">
+              <span className="font-mono text-[11px] text-white/50">
+                Entry {selectedIdx + 1} of {rows.length} (←/→ keys)
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={selectedIdx <= 0}
+                  leftIcon={<ChevronLeft className="size-3.5" aria-hidden="true" />}
+                  onClick={() => setSelectedLog(rows[selectedIdx - 1] ?? null)}
+                >
+                  Previous
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={selectedIdx >= rows.length - 1}
+                  onClick={() => setSelectedLog(rows[selectedIdx + 1] ?? null)}
+                >
+                  Next
+                  <ChevronRight className="ml-1 size-3.5" aria-hidden="true" />
+                </Button>
+              </div>
+            </div>
+          ) : undefined
         }
       >
         {selectedLog && (

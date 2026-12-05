@@ -160,6 +160,8 @@ export type {
   SoftDeletedItem,
   AuditLogItem,
   AuditLogQueryParams,
+  AuditLogFacets,
+  AdminInvitationQueryParams,
   AdminStudentDirectoryItem,
   AdminStudentSearchParams,
   CampusNewsItem,

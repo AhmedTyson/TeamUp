@@ -21,6 +21,9 @@ export {
   useSoftDeletedQuery,
   useRestoreEntityMutation,
   useAuditLogsQuery,
+  useAuditLogFacetsQuery,
+  useAdminInvitationsQuery,
+  useAdminCancelInvitationMutation,
   useAdminEmailTemplatesQuery,
   useAdminTemplatePreviewQuery,
   useSendPlatformReportMutation,
@@ -46,3 +49,5 @@ export { AdminRestorePage } from "./pages/AdminRestorePage";
 export { AdminAuditLogsPage } from "./pages/AdminAuditLogsPage";
 export { AdminCommunicationsPage } from "./pages/AdminCommunicationsPage";
 export { AdminOrganizationRequestsPage } from "./pages/AdminOrganizationRequestsPage";
+export { AdminInvitationsPage } from "./pages/AdminInvitationsPage";
+export { AdminGamificationPage } from "./pages/AdminGamificationPage";

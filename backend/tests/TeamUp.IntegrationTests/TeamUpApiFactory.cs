@@ -109,6 +109,8 @@ public class TeamUpApiFactory : WebApplicationFactory<Program>
                 ["RateLimiting:AuthenticatedPermitLimit"] = "1000",
                 ["RateLimiting:AnonymousPermitLimit"] = "1000",
                 ["RateLimiting:DirectoryPermitLimit"] = "1000",
+                ["RateLimiting:ExportPermitLimit"] = "1000",
+                ["RateLimiting:CheckInPermitLimit"] = "1000",
                 ["Invitations:PermitLimitPerMinute"] = "1000"
             });
         });

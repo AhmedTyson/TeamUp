@@ -5,12 +5,19 @@
 import type { AuthStudentSummary } from "./auth.api";
 import { apiClient, fetchApiHtml, unwrapApiResponse } from "./client";
 import { API_ENDPOINTS } from "./endpoints";
-import type { ApplicationStatus, RestorableEntityType, UserRole } from "./enums";
+import type {
+  ApplicationStatus,
+  InvitationStatus,
+  RestorableEntityType,
+  UserRole,
+} from "./enums";
+import type { ProjectInvitationDto } from "./invitations.api";
 import type {
   OrganizationCreationRequest,
   ReviewOrganizationProposalPayload,
 } from "./organizations.api";
 import type { ApiResponse, PagedResult } from "./types";
+import { parseContentDispositionFileName } from "@/lib/downloadFile";
 
 export interface AdminDashboardStats {
   activeStudentsCount: number;
@@ -21,6 +28,37 @@ export interface AdminDashboardStats {
   softDeletedFacultiesCount: number;
   roleDistribution: Record<string, number>;
   pendingOrganizationRequestsCount?: number;
+  softDeletedSkillsCount?: number;
+  softDeletedProjectsCount?: number;
+  softDeletedOrganizationsCount?: number;
+  softDeletedEventsCount?: number;
+  softDeletedBadgesCount?: number;
+  activeProjectsCount?: number;
+  recruitingProjectsCount?: number;
+  activeSkillsCount?: number;
+  activeOrganizationsCount?: number;
+  activeEventsCount?: number;
+  activeBadgesCount?: number;
+  totalAuditLogsCount?: number;
+  unverifiedStudentsCount?: number;
+  pendingProjectApplicationsCount?: number;
+  pendingProjectInvitationsCount?: number;
+  acceptedProjectInvitationsCount?: number;
+  invitationAcceptanceRatePercent?: number;
+}
+
+export interface AuditLogFacets {
+  actions: string[];
+  entityTypes: string[];
+}
+
+export interface AdminInvitationQueryParams extends Record<string, unknown> {
+  status?: InvitationStatus;
+  projectId?: number;
+  studentId?: number;
+  search?: string;
+  page?: number;
+  pageSize?: number;
 }
 
 export interface OrganizationRequestQueryParams extends Record<string, unknown> {
@@ -58,6 +96,10 @@ export interface AuditLogQueryParams {
   action?: string;
   entityType?: string;
   actorStudentId?: number;
+  from?: string;
+  to?: string;
+  entityId?: string;
+  search?: string;
   page?: number;
   pageSize?: number;
 }
@@ -73,12 +115,15 @@ export interface AdminStudentDirectoryItem {
   facultyName: string;
   universityName: string;
   interests: string[];
+  photoUrl?: string | null;
+  isEmailVerified?: boolean;
 }
 
 export interface AdminStudentSearchParams {
   search?: string;
   facultyId?: number;
   academicYear?: number;
+  role?: UserRole;
   page?: number;
   pageSize?: number;
 }
@@ -197,6 +242,54 @@ export const adminApi = {
     return unwrapApiResponse(res);
   },
 
+  async getAuditLogFacets(signal?: AbortSignal): Promise<AuditLogFacets> {
+    const res = await apiClient.get<ApiResponse<AuditLogFacets>>(
+      API_ENDPOINTS.admin.auditLogFacets,
+      { signal },
+    );
+    return unwrapApiResponse(res);
+  },
+
+  async exportAuditLogsCsv(
+    params?: Omit<AuditLogQueryParams, "page" | "pageSize">,
+    signal?: AbortSignal,
+  ): Promise<{ blob: Blob; fileName: string }> {
+    const res = await apiClient.get<Blob>(API_ENDPOINTS.admin.auditLogsCsv, {
+      params,
+      responseType: "blob",
+      headers: { Accept: "text/csv" },
+      timeout: 60_000,
+      signal,
+    });
+    const fileName = parseContentDispositionFileName(
+      String(res.headers?.["content-disposition"] ?? ""),
+      "teamup-audit-logs.csv",
+    );
+    return { blob: res.data, fileName };
+  },
+
+  async getInvitations(
+    params?: AdminInvitationQueryParams,
+    signal?: AbortSignal,
+  ): Promise<PagedResult<ProjectInvitationDto>> {
+    const res = await apiClient.get<ApiResponse<PagedResult<ProjectInvitationDto>>>(
+      API_ENDPOINTS.admin.invitations,
+      { params, signal },
+    );
+    return unwrapApiResponse(res);
+  },
+
+  async cancelInvitation(
+    invitationId: number,
+    reason?: string,
+  ): Promise<ProjectInvitationDto> {
+    const res = await apiClient.post<ApiResponse<ProjectInvitationDto>>(
+      API_ENDPOINTS.admin.cancelInvitation(invitationId),
+      reason ? { reason } : {},
+    );
+    return unwrapApiResponse(res);
+  },
+
   async searchStudents(
     params?: AdminStudentSearchParams,
     signal?: AbortSignal,
@@ -223,12 +316,14 @@ export const adminApi = {
       params: reportPeriod ? { reportPeriod } : undefined,
       responseType: "blob",
       headers: { Accept: "application/pdf" },
+      timeout: 60_000,
       signal,
     });
 
-    const disposition = String(res.headers?.["content-disposition"] ?? "");
-    const match = disposition.match(/filename\*?=(?:UTF-8'')?["']?([^"';]+)["']?/i);
-    const fileName = match?.[1]?.trim() || "TeamUp_Platform_Governance.pdf";
+    const fileName = parseContentDispositionFileName(
+      String(res.headers?.["content-disposition"] ?? ""),
+      "TeamUp_Platform_Governance.pdf",
+    );
 
     return { blob: res.data, fileName };
   },

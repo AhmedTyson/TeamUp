@@ -33,26 +33,45 @@ const VerifyEmailPage = lazy(() =>
   })),
 );
 
+// Direct per-page lazy imports avoid bundling all 9 admin screens into a single chunk.
 const AdminDashboardPage = lazy(() =>
-  import("@/features/admin").then((m) => ({ default: m.AdminDashboardPage })),
+  import("@/features/admin/pages/AdminDashboardPage").then((m) => ({
+    default: m.AdminDashboardPage,
+  })),
 );
 const AdminCatalogPage = lazy(() =>
-  import("@/features/admin").then((m) => ({ default: m.AdminCatalogPage })),
+  import("@/features/admin/pages/AdminCatalogPage").then((m) => ({ default: m.AdminCatalogPage })),
 );
 const AdminRolesPage = lazy(() =>
-  import("@/features/admin").then((m) => ({ default: m.AdminRolesPage })),
+  import("@/features/admin/pages/AdminRolesPage").then((m) => ({ default: m.AdminRolesPage })),
 );
 const AdminRestorePage = lazy(() =>
-  import("@/features/admin").then((m) => ({ default: m.AdminRestorePage })),
+  import("@/features/admin/pages/AdminRestorePage").then((m) => ({ default: m.AdminRestorePage })),
 );
 const AdminAuditLogsPage = lazy(() =>
-  import("@/features/admin").then((m) => ({ default: m.AdminAuditLogsPage })),
+  import("@/features/admin/pages/AdminAuditLogsPage").then((m) => ({
+    default: m.AdminAuditLogsPage,
+  })),
 );
 const AdminCommunicationsPage = lazy(() =>
-  import("@/features/admin").then((m) => ({ default: m.AdminCommunicationsPage })),
+  import("@/features/admin/pages/AdminCommunicationsPage").then((m) => ({
+    default: m.AdminCommunicationsPage,
+  })),
 );
 const AdminOrganizationRequestsPage = lazy(() =>
-  import("@/features/admin").then((m) => ({ default: m.AdminOrganizationRequestsPage })),
+  import("@/features/admin/pages/AdminOrganizationRequestsPage").then((m) => ({
+    default: m.AdminOrganizationRequestsPage,
+  })),
+);
+const AdminInvitationsPage = lazy(() =>
+  import("@/features/admin/pages/AdminInvitationsPage").then((m) => ({
+    default: m.AdminInvitationsPage,
+  })),
+);
+const AdminGamificationPage = lazy(() =>
+  import("@/features/admin/pages/AdminGamificationPage").then((m) => ({
+    default: m.AdminGamificationPage,
+  })),
 );
 
 export const authRoutes: RouteObject[] = [
@@ -119,6 +138,14 @@ export const authRoutes: RouteObject[] = [
           {
             path: "organization-requests",
             element: <AdminOrganizationRequestsPage />,
+          },
+          {
+            path: "invitations",
+            element: <AdminInvitationsPage />,
+          },
+          {
+            path: "gamification",
+            element: <AdminGamificationPage />,
           },
         ],
       },

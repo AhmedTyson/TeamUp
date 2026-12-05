@@ -1,36 +1,54 @@
 /**
- * @date 2026-11-22
- * @purpose PlatformAdmin overview dashboard showcasing database-backed partner university logos, enrollment KPIs, role breakdown, and paginated campus preview.
+ * @date 2026-12-06
+ * @purpose PlatformAdmin Executive Overview Dashboard with full 8-entity archive counts, squad & invitation funnel analytics, recent audit preview, live refresh, and instant PDF report export.
  */
 import {
   Archive,
   ArrowRight,
+  Award,
   Building2,
+  CalendarDays,
   ClipboardList,
+  Download,
   ExternalLink,
+  FolderKanban,
   GraduationCap,
   Inbox,
+  MailOpen,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
   Users,
 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import type { UniversitySummary } from "@/api";
+import { toast } from "sonner";
+import { adminApi } from "@/api";
 import {
   Badge,
+  Button,
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
+  EmptyState,
   ErrorBanner,
   Pagination,
+  Skeleton,
   SkeletonCard,
   UniversityLogo,
 } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { triggerBlobDownload } from "@/lib/downloadFile";
+import { formatDateTime } from "@/lib/formatters";
 import { isSafeHttpUrl } from "@/lib/urlValidation";
 import { AdminConsoleLayout } from "../components/AdminConsoleLayout";
-import { useAdminDashboardQuery, useUniversitiesListQuery } from "../hooks/useAdminHooks";
+import {
+  useAdminDashboardQuery,
+  useAuditLogsQuery,
+  useUniversitiesListQuery,
+} from "../hooks/useAdminHooks";
 
 const ROLE_CONFIG = [
   { name: "Student", barColor: "bg-[#d3fb52]" },
@@ -38,69 +56,110 @@ const ROLE_CONFIG = [
   { name: "PlatformAdmin", barColor: "bg-emerald-400" },
 ] as const;
 
-const PARTNER_FALLBACK: UniversitySummary[] = [
-  {
-    universityId: 1,
-    name: "Cairo University",
-    city: "Giza",
-    country: "Egypt",
-    website: "https://cu.edu.eg",
-    logoUrl: "https://upload.wikimedia.org/wikipedia/commons/3/3c/Cairo_University_new_logo.png",
-    facultyCount: 3,
-  },
-  {
-    universityId: 2,
-    name: "Ain Shams University",
-    city: "Cairo",
-    country: "Egypt",
-    website: "https://asu.edu.eg",
-    logoUrl: "https://upload.wikimedia.org/wikipedia/en/3/3d/Ain_Shams_logo.png",
-    facultyCount: 2,
-  },
-  {
-    universityId: 3,
-    name: "Alexandria University",
-    city: "Alexandria",
-    country: "Egypt",
-    website: "https://alexu.edu.eg",
-    logoUrl: "https://upload.wikimedia.org/wikipedia/ar/6/63/%D8%AC%D8%A7%D9%85%D8%B9%D8%A9_%D8%A7%D9%84%D8%A5%D8%B3%D9%83%D9%86%D8%AF%D8%B1%D9%8A%D8%A9.png",
-    facultyCount: 2,
-  },
-];
-
 export function AdminDashboardPage() {
   const [uniPage, setUniPage] = useState(1);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+
   const dashboardQuery = useAdminDashboardQuery();
   const universitiesQuery = useUniversitiesListQuery({ page: uniPage, pageSize: 5 });
+  const recentAuditQuery = useAuditLogsQuery({ page: 1, pageSize: 5 });
 
   const stats = dashboardQuery.data;
-  const universities =
-    universitiesQuery.data?.items && universitiesQuery.data.items.length > 0
-      ? universitiesQuery.data.items
-      : PARTNER_FALLBACK;
+  const universities = universitiesQuery.data?.items ?? [];
 
   const totalRolesCount = stats
     ? Object.values(stats.roleDistribution).reduce((sum, count) => sum + count, 0)
     : 0;
 
-  const totalArchived = stats
-    ? stats.softDeletedStudentsCount +
-      stats.softDeletedUniversitiesCount +
-      stats.softDeletedFacultiesCount
-    : 0;
+  const archiveBreakdown = stats
+    ? [
+        { label: "Students", type: "student", count: stats.softDeletedStudentsCount },
+        { label: "Universities", type: "university", count: stats.softDeletedUniversitiesCount },
+        { label: "Faculties", type: "faculty", count: stats.softDeletedFacultiesCount },
+        { label: "Skills", type: "skill", count: stats.softDeletedSkillsCount ?? 0 },
+        { label: "Projects", type: "project", count: stats.softDeletedProjectsCount ?? 0 },
+        {
+          label: "Organizations",
+          type: "organization",
+          count: stats.softDeletedOrganizationsCount ?? 0,
+        },
+        { label: "Events", type: "event", count: stats.softDeletedEventsCount ?? 0 },
+        { label: "Badges", type: "badge", count: stats.softDeletedBadgesCount ?? 0 },
+      ]
+    : [];
+
+  const totalArchived = archiveBreakdown.reduce((sum, item) => sum + item.count, 0);
+  const pendingOrgReqs = stats?.pendingOrganizationRequestsCount ?? 0;
+  const pendingInvites = stats?.pendingProjectInvitationsCount ?? 0;
+  const acceptedInvites = stats?.acceptedProjectInvitationsCount ?? 0;
+  const inviteAcceptPct = stats?.invitationAcceptanceRatePercent ?? 0;
+  const verifiedStudentsCount = Math.max(
+    0,
+    (stats?.activeStudentsCount ?? 0) - (stats?.unverifiedStudentsCount ?? 0),
+  );
+  const verifiedPct =
+    stats && stats.activeStudentsCount > 0
+      ? Math.round((verifiedStudentsCount / stats.activeStudentsCount) * 100)
+      : 0;
+
+  const handleRefresh = () => {
+    void Promise.all([
+      dashboardQuery.refetch(),
+      universitiesQuery.refetch(),
+      recentAuditQuery.refetch(),
+    ]);
+  };
+
+  const handleQuickPdf = async () => {
+    setIsDownloadingPdf(true);
+    try {
+      const { blob, fileName } = await adminApi.downloadPlatformSummaryPdf();
+      triggerBlobDownload(blob, fileName);
+      toast.success(`Downloaded ${fileName}`);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Could not export governance PDF.");
+    } finally {
+      setIsDownloadingPdf(false);
+    }
+  };
 
   return (
     <AdminConsoleLayout
       title="Platform Overview"
-      description="Monitor campus enrollment, partner universities, faculty directories, and account roles."
+      description="Monitor campus enrollment, squad invitations, partner universities, faculty directories, and account roles."
       actions={
-        <Link
-          to="/admin/audit-logs"
-          className="inline-flex h-9 items-center gap-2 rounded-xl border border-white/12 bg-[#1b1d26] px-3.5 text-xs font-semibold text-white transition-colors hover:border-[#d3fb52]/40 hover:text-[#d3fb52]"
-        >
-          <ClipboardList className="size-4" aria-hidden="true" />
-          View Activity Log
-        </Link>
+        <>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={handleRefresh}
+            disabled={dashboardQuery.isFetching}
+            leftIcon={
+              <RefreshCw
+                className={cn("size-3.5", dashboardQuery.isFetching && "animate-spin text-[#d3fb52]")}
+                aria-hidden="true"
+              />
+            }
+          >
+            Refresh
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            isLoading={isDownloadingPdf}
+            onClick={() => void handleQuickPdf()}
+            leftIcon={<Download className="size-3.5" aria-hidden="true" />}
+          >
+            Export PDF
+          </Button>
+          <Link
+            to="/admin/audit-logs"
+            className="inline-flex h-9 items-center gap-2 rounded-xl border border-white/12 bg-[#1b1d26] px-3.5 text-xs font-semibold text-white transition-colors hover:border-[#d3fb52]/40 hover:text-[#d3fb52] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d3fb52]"
+          >
+            <ClipboardList className="size-4" aria-hidden="true" />
+            View Activity Log
+          </Link>
+        </>
       }
     >
       {dashboardQuery.isError && (
@@ -113,10 +172,22 @@ export function AdminDashboardPage() {
       )}
 
       {dashboardQuery.isPending ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <SkeletonCard />
-          <SkeletonCard />
-          <SkeletonCard />
+        <div className="space-y-6" role="status" aria-label="Loading platform metrics">
+          <Skeleton className="h-44 w-full rounded-3xl" />
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <SkeletonCard />
+            <SkeletonCard />
+            <SkeletonCard />
+            <SkeletonCard />
+          </div>
+          <div className="grid gap-6 lg:grid-cols-12">
+            <div className="lg:col-span-7">
+              <SkeletonCard />
+            </div>
+            <div className="lg:col-span-5">
+              <SkeletonCard />
+            </div>
+          </div>
         </div>
       ) : (
         stats && (
@@ -129,17 +200,19 @@ export function AdminDashboardPage() {
               <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <div className="flex -space-x-2">
-                      {universities.slice(0, 4).map((uni) => (
-                        <UniversityLogo
-                          key={uni.universityId}
-                          name={uni.name}
-                          logoUrl={uni.logoUrl}
-                          size="sm"
-                          className="ring-2 ring-[#14151c]"
-                        />
-                      ))}
-                    </div>
+                    {universities.length > 0 && (
+                      <div className="flex -space-x-2">
+                        {universities.slice(0, 4).map((uni) => (
+                          <UniversityLogo
+                            key={uni.universityId}
+                            name={uni.name}
+                            logoUrl={uni.logoUrl}
+                            size="sm"
+                            className="ring-2 ring-[#14151c]"
+                          />
+                        ))}
+                      </div>
+                    )}
                     <span className="rounded-full border border-[#d3fb52]/35 bg-[#d3fb52]/15 px-3 py-1 text-xs font-semibold text-[#d3fb52]">
                       Egyptian Campus Network
                     </span>
@@ -151,61 +224,73 @@ export function AdminDashboardPage() {
                     Academic &amp; Student Operations at a Glance
                   </h2>
                   <p className="max-w-xl text-sm leading-relaxed text-white/80">
-                    Manage accredited partner universities, review enrolled faculties, and
-                    coordinate student leadership permissions from one workspace.
+                    Manage accredited partner universities, moderate project invitations, audit
+                    governance actions, and coordinate campus leadership from one workspace.
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
                   <Link
                     to="/admin/organization-requests"
-                    className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#d3fb52] px-4 text-sm font-semibold text-[#14151c] transition-colors hover:bg-[#deff6e]"
+                    className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#d3fb52] px-4 text-sm font-semibold text-[#14151c] transition-colors hover:bg-[#deff6e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d3fb52]"
                   >
                     <Inbox className="size-4" aria-hidden="true" />
-                    Org Requests ({stats.pendingOrganizationRequestsCount ?? 0})
+                    Org Requests ({pendingOrgReqs})
+                  </Link>
+                  <Link
+                    to="/admin/invitations"
+                    className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/20 bg-black/25 px-4 text-sm font-semibold text-white transition-colors hover:border-[#d3fb52]/50 hover:text-[#d3fb52] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d3fb52]"
+                  >
+                    <MailOpen className="size-4" aria-hidden="true" />
+                    Invitations ({pendingInvites})
                   </Link>
                   <Link
                     to="/admin/catalog"
-                    className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/20 bg-black/25 px-4 text-sm font-semibold text-white transition-colors hover:border-[#d3fb52]/50 hover:text-[#d3fb52]"
+                    className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/20 bg-black/25 px-4 text-sm font-semibold text-white transition-colors hover:border-[#d3fb52]/50 hover:text-[#d3fb52] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d3fb52]"
                   >
                     Manage Universities
                     <ArrowRight className="size-4" aria-hidden="true" />
-                  </Link>
-                  <Link
-                    to="/admin/roles"
-                    className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/20 bg-black/25 px-4 text-sm font-semibold text-white transition-colors hover:border-[#d3fb52]/50 hover:text-[#d3fb52]"
-                  >
-                    Manage Roles
                   </Link>
                 </div>
               </div>
             </section>
 
             {/* Primary KPI Cards */}
-            <section aria-label="Active entity metrics" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <section
+              aria-label="Active entity metrics"
+              className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+            >
               <Card className="transition-colors hover:border-[#d3fb52]/35">
                 <CardHeader>
                   <div className="flex items-center justify-between">
                     <CardDescription>Pending Org Requests</CardDescription>
-                    <div className="flex size-8 items-center justify-center rounded-xl bg-amber-500/15 text-amber-300">
+                    <div
+                      className={cn(
+                        "flex size-8 items-center justify-center rounded-xl",
+                        pendingOrgReqs > 0
+                          ? "bg-amber-500/15 text-amber-300"
+                          : "bg-white/8 text-white/60",
+                      )}
+                    >
                       <Inbox className="size-4" aria-hidden="true" />
                     </div>
                   </div>
                   <div className="flex items-baseline justify-between gap-2 pt-1">
                     <CardTitle className="text-3xl font-bold tabular-nums">
-                      {stats.pendingOrganizationRequestsCount ?? 0}
+                      {pendingOrgReqs}
                     </CardTitle>
-                    <Badge variant="warning" size="sm">
-                      Awaiting review
+                    <Badge variant={pendingOrgReqs > 0 ? "warning" : "default"} size="sm">
+                      {pendingOrgReqs > 0 ? "Awaiting review" : "All clear"}
                     </Badge>
                   </div>
                 </CardHeader>
                 <CardContent>
                   <Link
                     to="/admin/organization-requests"
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#d3fb52] no-underline transition-colors hover:text-[#e6ff8a]"
+                    className="inline-flex items-center gap-1.5 rounded text-xs font-semibold text-[#d3fb52] no-underline transition-colors hover:text-[#e6ff8a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d3fb52]"
                   >
-                    Review &amp; promote founders <ArrowRight className="size-3.5" aria-hidden="true" />
+                    Review &amp; promote founders{" "}
+                    <ArrowRight className="size-3.5" aria-hidden="true" />
                   </Link>
                 </CardContent>
               </Card>
@@ -230,7 +315,7 @@ export function AdminDashboardPage() {
                 <CardContent>
                   <Link
                     to="/admin/roles"
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#d3fb52] no-underline transition-colors hover:text-[#e6ff8a]"
+                    className="inline-flex items-center gap-1.5 rounded text-xs font-semibold text-[#d3fb52] no-underline transition-colors hover:text-[#e6ff8a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d3fb52]"
                   >
                     Manage student roles <ArrowRight className="size-3.5" aria-hidden="true" />
                   </Link>
@@ -249,23 +334,29 @@ export function AdminDashboardPage() {
                     <CardTitle className="text-3xl font-bold tabular-nums">
                       {stats.activeUniversitiesCount}
                     </CardTitle>
-                    <div className="flex -space-x-1.5">
-                      {universities.slice(0, 3).map((uni) => (
-                        <UniversityLogo
-                          key={uni.universityId}
-                          name={uni.name}
-                          logoUrl={uni.logoUrl}
-                          size="sm"
-                          className="size-6 rounded-md ring-1 ring-[#1b1d26]"
-                        />
-                      ))}
-                    </div>
+                    {universities.length > 0 ? (
+                      <div className="flex -space-x-1.5">
+                        {universities.slice(0, 3).map((uni) => (
+                          <UniversityLogo
+                            key={uni.universityId}
+                            name={uni.name}
+                            logoUrl={uni.logoUrl}
+                            size="sm"
+                            className="size-6 rounded-md ring-1 ring-[#1b1d26]"
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      <Badge variant="default" size="sm">
+                        {stats.softDeletedUniversitiesCount} archived
+                      </Badge>
+                    )}
                   </div>
                 </CardHeader>
                 <CardContent>
                   <Link
                     to="/admin/catalog"
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#d3fb52] no-underline transition-colors hover:text-[#e6ff8a]"
+                    className="inline-flex items-center gap-1.5 rounded text-xs font-semibold text-[#d3fb52] no-underline transition-colors hover:text-[#e6ff8a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d3fb52]"
                   >
                     Open university catalog <ArrowRight className="size-3.5" aria-hidden="true" />
                   </Link>
@@ -292,7 +383,7 @@ export function AdminDashboardPage() {
                 <CardContent>
                   <Link
                     to="/admin/catalog"
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#d3fb52] no-underline transition-colors hover:text-[#e6ff8a]"
+                    className="inline-flex items-center gap-1.5 rounded text-xs font-semibold text-[#d3fb52] no-underline transition-colors hover:text-[#e6ff8a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d3fb52]"
                   >
                     Inspect faculties <ArrowRight className="size-3.5" aria-hidden="true" />
                   </Link>
@@ -300,71 +391,280 @@ export function AdminDashboardPage() {
               </Card>
             </section>
 
-            {/* Partner Universities Grid + Role Distribution / Archive */}
-            <section aria-label="Partner universities and analytics" className="grid gap-6 lg:grid-cols-12">
-              <Card className="lg:col-span-7">
-                <CardHeader className="flex flex-row items-center justify-between gap-2">
-                  <div>
-                    <CardTitle>Partner Universities</CardTitle>
-                    <CardDescription>
-                      Accredited campuses available for student registration and clubs.
-                    </CardDescription>
-                  </div>
+            {/* Secondary Ecosystem & Invitations Strip */}
+            <section
+              aria-label="Platform ecosystem metrics"
+              className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6"
+            >
+              {[
+                {
+                  label: "Active Projects",
+                  value: stats.activeProjectsCount ?? 0,
+                  sub: `${stats.recruitingProjectsCount ?? 0} recruiting`,
+                  icon: FolderKanban,
+                  to: "/projects",
+                },
+                {
+                  label: "Organizations",
+                  value: stats.activeOrganizationsCount ?? 0,
+                  sub: "Campus chapters",
+                  icon: Building2,
+                  to: "/organizations",
+                },
+                {
+                  label: "Events",
+                  value: stats.activeEventsCount ?? 0,
+                  sub: "Active catalog",
+                  icon: CalendarDays,
+                  to: "/events",
+                },
+                {
+                  label: "Master Skills",
+                  value: stats.activeSkillsCount ?? 0,
+                  sub: "Proficiency tags",
+                  icon: Sparkles,
+                  to: "/skills",
+                },
+                {
+                  label: "Active Badges",
+                  value: stats.activeBadgesCount ?? 0,
+                  sub: "Gamification",
+                  icon: Award,
+                  to: "/admin/gamification",
+                },
+                {
+                  label: "Audit Logs",
+                  value: stats.totalAuditLogsCount ?? 0,
+                  sub: "Immutable ledger",
+                  icon: ShieldCheck,
+                  to: "/admin/audit-logs",
+                },
+              ].map((kpi) => {
+                const Icon = kpi.icon;
+                return (
                   <Link
-                    to="/admin/catalog"
-                    className="shrink-0 text-xs font-semibold text-[#d3fb52] no-underline transition-colors hover:text-[#e6ff8a]"
+                    key={kpi.label}
+                    to={kpi.to}
+                    className="rounded-2xl border border-white/[0.08] bg-[#1b1d26] p-4 transition-colors hover:border-[#d3fb52]/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d3fb52]"
                   >
-                    View all →
-                  </Link>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {universities.map((uni) => (
-                    <div
-                      key={uni.universityId}
-                      className="flex flex-col justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#14151c]/80 p-3.5 transition-colors hover:border-[#d3fb52]/30 sm:flex-row sm:items-center"
-                    >
-                      <div className="flex min-w-0 items-center gap-3.5">
-                        <UniversityLogo name={uni.name} logoUrl={uni.logoUrl} size="md" />
-                        <div className="min-w-0 space-y-0.5">
-                          <p className="truncate text-sm font-semibold text-white">{uni.name}</p>
-                          <p className="text-xs text-[#9ca3af]">
-                            {uni.city}, {uni.country}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
-                        <Badge variant="default" size="sm">
-                          {uni.facultyCount} {uni.facultyCount === 1 ? "faculty" : "faculties"}
-                        </Badge>
-                        {uni.website && isSafeHttpUrl(uni.website) && (
-                          <a
-                            href={uni.website}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#1b1d26] px-2.5 py-1 text-xs font-medium text-white/80 transition-colors hover:border-[#d3fb52]/40 hover:text-[#d3fb52]"
-                          >
-                            Website
-                            <ExternalLink className="size-3" aria-hidden="true" />
-                          </a>
-                        )}
-                      </div>
+                    <div className="flex items-center justify-between text-[#9ca3af]">
+                      <span className="truncate text-[11px] font-medium">{kpi.label}</span>
+                      <Icon className="size-3.5 shrink-0 text-[#d3fb52]" aria-hidden="true" />
                     </div>
-                  ))}
+                    <p className="mt-1.5 font-mono text-2xl font-bold text-white tabular-nums">
+                      {kpi.value}
+                    </p>
+                    <p className="mt-0.5 truncate text-[11px] text-white/45">{kpi.sub}</p>
+                  </Link>
+                );
+              })}
+            </section>
 
-                  {universitiesQuery.data && universitiesQuery.data.totalPages > 1 && (
-                    <Pagination
-                      page={universitiesQuery.data.page}
-                      totalPages={universitiesQuery.data.totalPages}
-                      totalCount={universitiesQuery.data.totalCount}
-                      pageSize={universitiesQuery.data.pageSize}
-                      onPageChange={setUniPage}
-                    />
-                  )}
-                </CardContent>
-              </Card>
+            {/* Partner Universities + Recent Audit vs Funnel / Roles / 8-Entity Archive */}
+            <section
+              aria-label="Partner universities and analytics"
+              className="grid gap-6 lg:grid-cols-12"
+            >
+              <div className="space-y-6 lg:col-span-7">
+                <Card>
+                  <CardHeader className="flex flex-row items-center justify-between gap-2">
+                    <div>
+                      <CardTitle>Partner Universities</CardTitle>
+                      <CardDescription>
+                        Accredited campuses available for student registration and clubs.
+                      </CardDescription>
+                    </div>
+                    <Link
+                      to="/admin/catalog"
+                      className="shrink-0 rounded text-xs font-semibold text-[#d3fb52] no-underline transition-colors hover:text-[#e6ff8a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d3fb52]"
+                    >
+                      View all →
+                    </Link>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    {universitiesQuery.isPending ? (
+                      <div className="space-y-2.5">
+                        <Skeleton className="h-16 w-full rounded-2xl" />
+                        <Skeleton className="h-16 w-full rounded-2xl" />
+                      </div>
+                    ) : universitiesQuery.isError ? (
+                      <ErrorBanner
+                        error={universitiesQuery.error}
+                        onRetry={() => void universitiesQuery.refetch()}
+                      />
+                    ) : universities.length === 0 ? (
+                      <EmptyState
+                        icon={<Building2 className="size-5" />}
+                        title="No partner universities yet"
+                        description="Add the first accredited campus in Academic Catalog."
+                      />
+                    ) : (
+                      universities.map((uni) => (
+                        <div
+                          key={uni.universityId}
+                          className="flex flex-col justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#14151c]/80 p-3.5 transition-colors hover:border-[#d3fb52]/30 sm:flex-row sm:items-center"
+                        >
+                          <div className="flex min-w-0 items-center gap-3.5">
+                            <UniversityLogo name={uni.name} logoUrl={uni.logoUrl} size="md" />
+                            <div className="min-w-0 space-y-0.5">
+                              <p className="truncate text-sm font-semibold text-white">
+                                {uni.name}
+                              </p>
+                              <p className="text-xs text-[#9ca3af]">
+                                {uni.city}, {uni.country}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+                            <Badge variant="default" size="sm">
+                              {uni.facultyCount}{" "}
+                              {uni.facultyCount === 1 ? "faculty" : "faculties"}
+                            </Badge>
+                            {uni.website && isSafeHttpUrl(uni.website) && (
+                              <a
+                                href={uni.website}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#1b1d26] px-2.5 py-1 text-xs font-medium text-white/80 transition-colors hover:border-[#d3fb52]/40 hover:text-[#d3fb52] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d3fb52]"
+                              >
+                                Website
+                                <ExternalLink className="size-3" aria-hidden="true" />
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      ))
+                    )}
+
+                    {universitiesQuery.data && universitiesQuery.data.totalPages > 1 && (
+                      <Pagination
+                        page={universitiesQuery.data.page}
+                        totalPages={universitiesQuery.data.totalPages}
+                        totalCount={universitiesQuery.data.totalCount}
+                        pageSize={universitiesQuery.data.pageSize}
+                        onPageChange={setUniPage}
+                      />
+                    )}
+                  </CardContent>
+                </Card>
+
+                {/* Recent Audit Activity Preview */}
+                <Card>
+                  <CardHeader className="flex flex-row items-center justify-between gap-2">
+                    <div>
+                      <CardTitle>Recent Governance Activity</CardTitle>
+                      <CardDescription>
+                        Latest immutable audit trail entries across roles, restores, and moderation.
+                      </CardDescription>
+                    </div>
+                    <Link
+                      to="/admin/audit-logs"
+                      className="shrink-0 rounded text-xs font-semibold text-[#d3fb52] no-underline hover:text-[#e6ff8a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d3fb52]"
+                    >
+                      Inspect ledger →
+                    </Link>
+                  </CardHeader>
+                  <CardContent className="space-y-2">
+                    {recentAuditQuery.isPending ? (
+                      <Skeleton className="h-28 w-full rounded-xl" />
+                    ) : (recentAuditQuery.data?.items ?? []).length === 0 ? (
+                      <p className="rounded-xl border border-dashed border-white/12 px-4 py-5 text-center text-xs text-white/50">
+                        No audit events recorded yet.
+                      </p>
+                    ) : (
+                      (recentAuditQuery.data?.items ?? []).map((entry) => (
+                        <div
+                          key={entry.auditLogId}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-[#14151c]/80 px-3.5 py-2.5 text-xs"
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            <Badge variant="accent" size="sm">
+                              {entry.action}
+                            </Badge>
+                            <span className="truncate font-medium text-white">
+                              {entry.entityType} #{entry.entityId}
+                            </span>
+                            <span className="hidden truncate text-white/50 sm:inline">
+                              · {entry.actorEmail ?? "System"}
+                            </span>
+                          </div>
+                          <span className="font-mono text-[11px] text-white/45 tabular-nums">
+                            {formatDateTime(entry.occurredAt)}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </CardContent>
+                </Card>
+              </div>
 
               <div className="space-y-6 lg:col-span-5">
+                {/* Recruitment & Verification Health Funnel */}
+                <Card>
+                  <CardHeader className="flex flex-row items-center justify-between gap-2">
+                    <div>
+                      <CardTitle>Health &amp; Invitations Funnel</CardTitle>
+                      <CardDescription>
+                        Verified identity ratio and direct squad proposal conversion.
+                      </CardDescription>
+                    </div>
+                    <Link
+                      to="/admin/invitations"
+                      className="shrink-0 text-xs font-semibold text-[#d3fb52] hover:text-[#e6ff8a]"
+                    >
+                      Moderate →
+                    </Link>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-white">Verified Campus Emails</span>
+                        <span className="font-mono text-[#9ca3af] tabular-nums">
+                          {verifiedStudentsCount}/{stats.activeStudentsCount} ({verifiedPct}%)
+                        </span>
+                      </div>
+                      <div className="h-2.5 overflow-hidden rounded-full bg-[#14151c]">
+                        <div
+                          className="h-full rounded-full bg-emerald-400 transition-all"
+                          style={{ width: `${verifiedPct}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-white">Invitation Acceptance Rate</span>
+                        <span className="font-mono text-[#d3fb52] tabular-nums">
+                          {inviteAcceptPct}% ({acceptedInvites} accepted)
+                        </span>
+                      </div>
+                      <div className="h-2.5 overflow-hidden rounded-full bg-[#14151c]">
+                        <div
+                          className="h-full rounded-full bg-[#d3fb52] transition-all"
+                          style={{ width: `${Math.min(100, Math.max(0, inviteAcceptPct))}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5 pt-1 text-xs">
+                      <div className="rounded-xl border border-white/[0.08] bg-[#14151c] p-3">
+                        <p className="text-[11px] text-[#9ca3af]">Pending Invitations</p>
+                        <p className="mt-1 font-mono text-lg font-bold text-amber-300 tabular-nums">
+                          {pendingInvites}
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-white/[0.08] bg-[#14151c] p-3">
+                        <p className="text-[11px] text-[#9ca3af]">Pending Squad Apps</p>
+                        <p className="mt-1 font-mono text-lg font-bold text-sky-300 tabular-nums">
+                          {stats.pendingProjectApplicationsCount ?? 0}
+                        </p>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* Role Distribution */}
                 <Card>
                   <CardHeader>
                     <CardTitle>Role Distribution</CardTitle>
@@ -398,33 +698,39 @@ export function AdminDashboardPage() {
                   </CardContent>
                 </Card>
 
+                {/* Complete 8-Entity Archived Records */}
                 <Card>
                   <CardHeader>
                     <div className="flex items-center justify-between">
                       <CardTitle>Archived Records</CardTitle>
-                      <Archive className="size-4 text-amber-400" aria-hidden="true" />
+                      <Archive
+                        className={cn("size-4", totalArchived > 0 ? "text-amber-400" : "text-white/45")}
+                        aria-hidden="true"
+                      />
                     </div>
                     <CardDescription>
-                      {totalArchived} archived record(s) ready to restore if needed.
+                      {totalArchived} archived record(s) across all 8 entity types.
                     </CardDescription>
                   </CardHeader>
-                  <CardContent className="space-y-2.5">
-                    <div className="flex items-center justify-between rounded-xl border border-white/8 bg-[#14151c]/80 px-3.5 py-2 text-sm">
-                      <span className="text-white/80">Students</span>
-                      <Badge variant="warning">{stats.softDeletedStudentsCount}</Badge>
-                    </div>
-                    <div className="flex items-center justify-between rounded-xl border border-white/8 bg-[#14151c]/80 px-3.5 py-2 text-sm">
-                      <span className="text-white/80">Universities</span>
-                      <Badge variant="warning">{stats.softDeletedUniversitiesCount}</Badge>
-                    </div>
-                    <div className="flex items-center justify-between rounded-xl border border-white/8 bg-[#14151c]/80 px-3.5 py-2 text-sm">
-                      <span className="text-white/80">Faculties</span>
-                      <Badge variant="warning">{stats.softDeletedFacultiesCount}</Badge>
+                  <CardContent className="space-y-2">
+                    <div className="grid grid-cols-2 gap-2">
+                      {archiveBreakdown.map((item) => (
+                        <Link
+                          key={item.type}
+                          to={`/admin/restore?type=${item.type}`}
+                          className="flex items-center justify-between rounded-xl border border-white/8 bg-[#14151c]/80 px-3 py-2 text-xs transition-colors hover:border-[#d3fb52]/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d3fb52]"
+                        >
+                          <span className="text-white/80">{item.label}</span>
+                          <Badge variant={item.count > 0 ? "warning" : "default"} size="sm">
+                            {item.count}
+                          </Badge>
+                        </Link>
+                      ))}
                     </div>
 
                     <Link
                       to="/admin/restore"
-                      className="mt-2 inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#d3fb52] text-sm font-semibold text-[#14151c] transition-colors hover:bg-[#deff6e]"
+                      className="mt-2 inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#d3fb52] text-sm font-semibold text-[#14151c] transition-colors hover:bg-[#deff6e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d3fb52]"
                     >
                       <Archive className="size-4" aria-hidden="true" />
                       Open Archive

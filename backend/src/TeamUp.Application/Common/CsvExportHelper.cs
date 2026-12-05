@@ -15,33 +15,29 @@ public static class CsvExportHelper
     public static string BuildCsv(IEnumerable<string> headers, IEnumerable<IEnumerable<string?>> rows)
     {
         var sb = new StringBuilder();
-        sb.AppendLine(string.Join(",", headers.Select(EscapeCell)));
+        sb.AppendLine(FormatRow(headers));
         foreach (var row in rows)
         {
-            sb.AppendLine(string.Join(",", row.Select(EscapeCell)));
+            sb.AppendLine(FormatRow(row));
         }
         return sb.ToString();
     }
+
+    public static string FormatRow(IEnumerable<string?> cells) =>
+        string.Join(",", cells.Select(EscapeCell));
 
     public static string EscapeCell(string? raw)
     {
         if (string.IsNullOrEmpty(raw))
             return string.Empty;
 
-        var rawSpan = raw.AsSpan();
-        if (!rawSpan.ContainsAny(NewLineChars)
-            && !FormulaPrefixChars.Contains(rawSpan[0])
-            && !rawSpan.ContainsAny(QuotingChars))
-        {
-            return raw;
-        }
-
-        var value = rawSpan.ContainsAny(NewLineChars)
+        var value = raw.AsSpan().ContainsAny(NewLineChars)
             ? raw.Replace("\r\n", " ", StringComparison.Ordinal).Replace('\r', ' ').Replace('\n', ' ')
             : raw;
 
-        // Neutralize spreadsheet formula execution when opened in Excel / Google Sheets
-        if (value.Length > 0 && FormulaPrefixChars.Contains(value[0]))
+        // SEC-19: Neutralize spreadsheet formula execution even when preceded by whitespace or replaced CRLF.
+        var trimmedStart = value.AsSpan().TrimStart(' ');
+        if (trimmedStart.Length > 0 && FormulaPrefixChars.Contains(trimmedStart[0]))
             value = "'" + value;
 
         if (value.AsSpan().ContainsAny(QuotingChars))

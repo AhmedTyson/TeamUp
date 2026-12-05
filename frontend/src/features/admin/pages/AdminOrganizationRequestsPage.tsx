@@ -4,7 +4,7 @@
  */
 import { Building2, Check, ExternalLink, MapPin, ShieldCheck, UserCheck, X } from "lucide-react";
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { APPLICATION_STATUSES, type ApplicationStatus } from "@/api";
 import {
@@ -37,14 +37,31 @@ const STATUS_TABS: readonly { value: ApplicationStatus | ""; label: string }[] =
 ];
 
 export function AdminOrganizationRequestsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialStatus = searchParams.get("status");
   const [statusFilter, setStatusFilter] = useState<ApplicationStatus | "">(
-    APPLICATION_STATUSES.Pending,
+    initialStatus === "" ||
+      initialStatus === APPLICATION_STATUSES.Pending ||
+      initialStatus === APPLICATION_STATUSES.Accepted ||
+      initialStatus === APPLICATION_STATUSES.Rejected
+      ? initialStatus
+      : APPLICATION_STATUSES.Pending,
   );
-  const [searchDraft, setSearchDraft] = useState("");
-  const [search, setSearch] = useState("");
+  const [searchDraft, setSearchDraft] = useState(searchParams.get("search") ?? "");
+  const [search, setSearch] = useState(searchParams.get("search") ?? "");
   const [page, setPage] = useState(1);
   const [notesById, setNotesById] = useState<Record<number, string>>({});
-  const [activeReviewId, setActiveReviewId] = useState<number | null>(null);
+  const [activeReview, setActiveReview] = useState<{
+    requestId: number;
+    approve: boolean;
+  } | null>(null);
+
+  const syncUrl = (nextStatus: ApplicationStatus | "", nextSearch: string) => {
+    const next = new URLSearchParams();
+    if (nextStatus !== APPLICATION_STATUSES.Pending) next.set("status", nextStatus);
+    if (nextSearch.trim()) next.set("search", nextSearch.trim());
+    setSearchParams(next, { replace: true });
+  };
 
   const requestsQuery = useAdminOrganizationRequestsQuery({
     status: statusFilter || undefined,
@@ -56,7 +73,7 @@ export function AdminOrganizationRequestsPage() {
   const reviewMutation = useReviewOrganizationRequestMutation();
 
   const handleReview = async (requestId: number, approve: boolean) => {
-    setActiveReviewId(requestId);
+    setActiveReview({ requestId, approve });
     try {
       const reviewNotes = notesById[requestId]?.trim() || undefined;
       const updated = await reviewMutation.mutateAsync({
@@ -68,10 +85,14 @@ export function AdminOrganizationRequestsPage() {
           ? `Approved '${updated.name}' and promoted ${updated.requesterName} to Organization Admin.`
           : `Declined organization request '${updated.name}'.`,
       );
-    } catch {
-      toast.error("Unable to complete organization request review.");
+    } catch (error: unknown) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Unable to complete organization request review.",
+      );
     } finally {
-      setActiveReviewId(null);
+      setActiveReview(null);
     }
   };
 
@@ -90,9 +111,11 @@ export function AdminOrganizationRequestsPage() {
               <button
                 key={tab.value || "all"}
                 type="button"
+                aria-pressed={active}
                 onClick={() => {
                   setStatusFilter(tab.value);
                   setPage(1);
+                  syncUrl(tab.value, search);
                 }}
                 className={
                   active
@@ -113,6 +136,7 @@ export function AdminOrganizationRequestsPage() {
           onDebouncedChange={(val) => {
             setSearch(val);
             setPage(1);
+            syncUrl(statusFilter, val);
           }}
           placeholder="Search activity or founder…"
           aria-label="Search organization requests"
@@ -132,7 +156,15 @@ export function AdminOrganizationRequestsPage() {
         <div className="space-y-4">
           {data.items.map((req) => {
             const isPending = req.status === APPLICATION_STATUSES.Pending;
-            const isBusy = reviewMutation.isPending && activeReviewId === req.requestId;
+            const isRejecting =
+              reviewMutation.isPending &&
+              activeReview?.requestId === req.requestId &&
+              !activeReview.approve;
+            const isApproving =
+              reviewMutation.isPending &&
+              activeReview?.requestId === req.requestId &&
+              activeReview.approve;
+            const isBusy = isRejecting || isApproving;
 
             return (
               <Card key={req.requestId} className="overflow-hidden border-white/[0.09]">
@@ -229,7 +261,8 @@ export function AdminOrganizationRequestsPage() {
                           variant="danger"
                           size="sm"
                           leftIcon={<X className="size-4" />}
-                          isLoading={isBusy}
+                          isLoading={isRejecting}
+                          disabled={isBusy}
                           onClick={() => void handleReview(req.requestId, false)}
                         >
                           Reject
@@ -237,7 +270,8 @@ export function AdminOrganizationRequestsPage() {
                         <Button
                           size="sm"
                           leftIcon={<Check className="size-4" />}
-                          isLoading={isBusy}
+                          isLoading={isApproving}
+                          disabled={isBusy}
                           onClick={() => void handleReview(req.requestId, true)}
                         >
                           Approve &amp; Promote to OrgAdmin

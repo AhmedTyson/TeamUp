@@ -162,6 +162,10 @@ export const API_ENDPOINTS = {
     restore: (entityType: RestorableEntityType | string, id: number) =>
       `${V1}/admin/restore/${entityType}/${id}`,
     auditLogs: `${V1}/admin/audit-logs`,
+    auditLogFacets: `${V1}/admin/audit-logs/facets`,
+    auditLogsCsv: `${V1}/admin/audit-logs/export.csv`,
+    invitations: `${V1}/admin/invitations`,
+    cancelInvitation: (id: number) => `${V1}/admin/invitations/${id}/cancel`,
     platformSummaryPdf: `${V1}/admin/reports/platform-summary.pdf`,
     sendSummaryReport: `${V1}/admin/reports/send-summary`,
     emailTemplates: `${V1}/admin/templates`,

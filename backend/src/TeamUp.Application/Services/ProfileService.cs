@@ -135,6 +135,10 @@ public sealed class ProfileService(
         if (query.AcademicYear.HasValue)
             dbQuery = dbQuery.Where(s => s.AcademicYear == query.AcademicYear.Value);
 
+        // Server-side role filter strictly scoped to PlatformAdmin so standard peers cannot enumerate admins.
+        if (isAdmin && query.Role.HasValue)
+            dbQuery = dbQuery.Where(s => s.Role == query.Role.Value);
+
         var total = await dbQuery.CountAsync(ct);
 
         var rows = await dbQuery

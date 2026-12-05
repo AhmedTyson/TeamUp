@@ -1,6 +1,8 @@
 // Date: 2026-11-21
 // Purpose: Platform admin service with guarded role escalation, immediate SecurityStamp revocation, universal restore, and immutable audit logs (STRIDE THR-R-01, THR-E-02, THR-E-03).
 
+using System.Linq.Expressions;
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Options;
@@ -11,8 +13,10 @@ using TeamUp.Application.Common.Caching;
 using TeamUp.Application.Common.Exceptions;
 using TeamUp.Application.Common.Interfaces;
 using TeamUp.Application.Common.Security;
+using TeamUp.Application.Projects;
 using TeamUp.Domain.Common;
 using TeamUp.Domain.Enums;
+using TeamUp.Domain.Events;
 
 namespace TeamUp.Application.Services;
 
@@ -21,22 +25,71 @@ public sealed class AdminService(
     IOptions<AdminOptions> adminOptions,
     ISecurityStampValidator stampValidator,
     IAuditLogService auditLog,
-    HybridCache cache) : IAdminService
+    HybridCache cache,
+    TimeProvider? timeProvider = null) : IAdminService
 {
+    private DateTime UtcNow => (timeProvider ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+
     #region Dashboard & Role Governance
+
+    private static async Task<(int Active, int Deleted)> CountByActiveStateAsync<T>(
+        IQueryable<T> set,
+        Expression<Func<T, bool>> isActiveExpr,
+        CancellationToken ct) where T : class
+    {
+        var buckets = await set.AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .GroupBy(isActiveExpr)
+            .Select(g => new { IsActive = g.Key, Count = g.Count() })
+            .ToListAsync(ct);
+
+        var active = 0;
+        var deleted = 0;
+        foreach (var b in buckets)
+        {
+            if (b.IsActive) active += b.Count;
+            else deleted += b.Count;
+        }
+        return (active, deleted);
+    }
 
     public async Task<AdminDashboardDto> GetDashboardStatsAsync(CancellationToken ct = default)
     {
-        var activeStudents = await db.Students.CountAsync(ct);
-        var activeUnis = await db.Universities.CountAsync(ct);
-        var activeFaculties = await db.Faculties.CountAsync(ct);
+        var now = UtcNow;
 
-        var deletedStudents = await db.Students.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).CountAsync(s => s.DeletedAt != null, ct);
-        var deletedUnis = await db.Universities.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).CountAsync(u => u.DeletedAt != null, ct);
-        var deletedFaculties = await db.Faculties.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).CountAsync(f => f.DeletedAt != null, ct);
-        var pendingOrgRequests = await db.OrganizationCreationRequests.CountAsync(r => r.Status == ApplicationStatus.Pending, ct);
+        var (activeStudents, deletedStudents) = await CountByActiveStateAsync(db.Students, s => s.DeletedAt == null, ct);
+        var unverifiedStudents = await db.Students.AsNoTracking().CountAsync(s => s.EmailVerifiedAtUtc == null, ct);
+        var (activeUnis, deletedUnis) = await CountByActiveStateAsync(db.Universities, u => u.DeletedAt == null, ct);
+        var (activeFaculties, deletedFaculties) = await CountByActiveStateAsync(db.Faculties, f => f.DeletedAt == null, ct);
+        var (activeSkills, deletedSkills) = await CountByActiveStateAsync(db.Skills, s => s.DeletedAt == null, ct);
+        var (activeProjects, deletedProjects) = await CountByActiveStateAsync(db.Projects, p => p.DeletedAt == null, ct);
+        var recruitingProjects = await db.Projects.AsNoTracking().CountAsync(p => p.Status == ProjectStatus.Recruiting, ct);
+        var (activeOrgs, deletedOrgs) = await CountByActiveStateAsync(db.Organizations, o => o.DeletedAt == null, ct);
+        var (activeEvents, deletedEvents) = await CountByActiveStateAsync(db.Events, e => e.DeletedAt == null, ct);
+        var (activeBadges, deletedBadges) = await CountByActiveStateAsync(db.Badges, b => b.DeletedAt == null, ct);
 
-        var roles = await db.Students
+        var pendingOrgRequests = await db.OrganizationCreationRequests.AsNoTracking()
+            .CountAsync(r => r.Status == ApplicationStatus.Pending, ct);
+        var totalAuditLogs = await db.AuditLogs.AsNoTracking().CountAsync(ct);
+        var pendingProjectApps = await db.ProjectApplications.AsNoTracking()
+            .CountAsync(a => a.Status == ApplicationStatus.Pending, ct);
+
+        var pendingInvites = await db.ProjectInvitations.AsNoTracking()
+            .CountAsync(i => i.Status == InvitationStatus.Pending && (i.ExpiresAt == null || i.ExpiresAt > now), ct);
+        var invBuckets = await db.ProjectInvitations.AsNoTracking()
+            .Where(i => i.Status == InvitationStatus.Accepted || i.Status == InvitationStatus.Rejected)
+            .GroupBy(i => i.Status)
+            .Select(g => new { Status = g.Key, Count = g.Count() })
+            .ToListAsync(ct);
+
+        var acceptedInvites = invBuckets.FirstOrDefault(x => x.Status == InvitationStatus.Accepted)?.Count ?? 0;
+        var rejectedInvites = invBuckets.FirstOrDefault(x => x.Status == InvitationStatus.Rejected)?.Count ?? 0;
+        var decidedInvites = acceptedInvites + rejectedInvites;
+        var acceptanceRate = decidedInvites > 0
+            ? Math.Round(acceptedInvites * 100.0 / decidedInvites, 1)
+            : 0d;
+
+        var roles = await db.Students.AsNoTracking()
             .GroupBy(s => s.Role)
             .Select(g => new { Role = g.Key.ToString(), Count = g.Count() })
             .ToDictionaryAsync(x => x.Role, x => x.Count, ct);
@@ -49,7 +102,24 @@ public sealed class AdminService(
             deletedUnis,
             deletedFaculties,
             roles,
-            pendingOrgRequests);
+            pendingOrgRequests,
+            deletedSkills,
+            deletedProjects,
+            deletedOrgs,
+            deletedEvents,
+            deletedBadges,
+            activeProjects,
+            recruitingProjects,
+            activeSkills,
+            activeOrgs,
+            activeEvents,
+            activeBadges,
+            totalAuditLogs,
+            unverifiedStudents,
+            pendingProjectApps,
+            pendingInvites,
+            acceptedInvites,
+            acceptanceRate);
     }
 
     public async Task<StudentSummaryDto> UpdateStudentRoleAsync(
@@ -119,7 +189,8 @@ public sealed class AdminService(
             student.ReceiveLeaderboardDigests,
             student.ReceiveProjectMatchEmails,
             student.AffiliationType,
-            student.City);
+            student.City,
+            student.IsEmailVerified);
     }
 
     #endregion
@@ -360,12 +431,14 @@ public sealed class AdminService(
 
     #region Audit Logs
 
-    public async Task<PagedResult<AuditLogDto>> GetAuditLogsAsync(
+    private IQueryable<Domain.Entities.AuditLog> BuildAuditLogQuery(
         string? action,
         string? entityType,
         int? actorStudentId,
-        PageRequest page,
-        CancellationToken ct = default)
+        DateTime? from,
+        DateTime? to,
+        string? entityId,
+        string? search)
     {
         var query = db.AuditLogs.AsNoTracking().AsQueryable();
 
@@ -383,6 +456,46 @@ public sealed class AdminService(
 
         if (actorStudentId.HasValue)
             query = query.Where(a => a.ActorStudentId == actorStudentId.Value);
+
+        if (from.HasValue)
+            query = query.Where(a => a.OccurredAt >= from.Value);
+
+        if (to.HasValue)
+            query = query.Where(a => a.OccurredAt <= to.Value);
+
+        if (!string.IsNullOrWhiteSpace(entityId))
+        {
+            var idText = entityId.Trim();
+            query = query.Where(a => a.EntityId == idText);
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            query = query.Where(a =>
+                a.Action.Contains(term)
+                || a.EntityType.Contains(term)
+                || a.EntityId.Contains(term)
+                || (a.ActorEmail != null && a.ActorEmail.Contains(term))
+                || (a.NewValues != null && a.NewValues.Contains(term))
+                || (a.OldValues != null && a.OldValues.Contains(term)));
+        }
+
+        return query;
+    }
+
+    public async Task<PagedResult<AuditLogDto>> GetAuditLogsAsync(
+        string? action,
+        string? entityType,
+        int? actorStudentId,
+        PageRequest page,
+        DateTime? from = null,
+        DateTime? to = null,
+        string? entityId = null,
+        string? search = null,
+        CancellationToken ct = default)
+    {
+        var query = BuildAuditLogQuery(action, entityType, actorStudentId, from, to, entityId, search);
 
         var total = await query.CountAsync(ct);
         var items = await query
@@ -404,6 +517,243 @@ public sealed class AdminService(
             .ToListAsync(ct);
 
         return new PagedResult<AuditLogDto>(items, page.SafePage, page.SafePageSize, total);
+    }
+
+    public async Task<AuditLogFacetsDto> GetAuditLogFacetsAsync(CancellationToken ct = default)
+    {
+        var actions = await db.AuditLogs.AsNoTracking()
+            .Select(a => a.Action)
+            .Distinct()
+            .OrderBy(a => a)
+            .Take(200)
+            .ToListAsync(ct);
+
+        var entityTypes = await db.AuditLogs.AsNoTracking()
+            .Select(a => a.EntityType)
+            .Distinct()
+            .OrderBy(e => e)
+            .Take(100)
+            .ToListAsync(ct);
+
+        return new AuditLogFacetsDto(actions, entityTypes);
+    }
+
+    public async IAsyncEnumerable<string> StreamAuditLogsCsvAsync(
+        string? action,
+        string? entityType,
+        int? actorStudentId,
+        DateTime? from = null,
+        DateTime? to = null,
+        string? entityId = null,
+        string? search = null,
+        [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        const int MaxExportRows = 10_000;
+        yield return CsvExportHelper.FormatRow([
+            "AuditLogId", "OccurredAtUtc", "Action", "EntityType", "EntityId",
+            "ActorStudentId", "ActorEmail", "ClientIp", "OldValues", "NewValues"
+        ]);
+
+        var rows = BuildAuditLogQuery(action, entityType, actorStudentId, from, to, entityId, search)
+            .OrderByDescending(a => a.OccurredAt)
+            .ThenByDescending(a => a.AuditLogId)
+            .Take(MaxExportRows)
+            .Select(a => new
+            {
+                a.AuditLogId,
+                a.OccurredAt,
+                a.Action,
+                a.EntityType,
+                a.EntityId,
+                a.ActorStudentId,
+                a.ActorEmail,
+                a.ClientIp,
+                a.OldValues,
+                a.NewValues
+            })
+            .AsAsyncEnumerable()
+            .WithCancellation(ct);
+
+        await foreach (var r in rows)
+        {
+            yield return CsvExportHelper.FormatRow([
+                r.AuditLogId.ToString(),
+                DateTime.SpecifyKind(r.OccurredAt, DateTimeKind.Utc).ToString("O"),
+                r.Action,
+                r.EntityType,
+                r.EntityId,
+                r.ActorStudentId?.ToString(),
+                r.ActorEmail,
+                r.ClientIp,
+                r.OldValues,
+                r.NewValues
+            ]);
+        }
+    }
+
+    #endregion
+
+    #region Project Invitations Moderation
+
+    public async Task<PagedResult<ProjectInvitationDto>> GetAdminInvitationsAsync(
+        InvitationStatus? status,
+        int? projectId,
+        int? studentId,
+        string? search,
+        PageRequest page,
+        CancellationToken ct = default)
+    {
+        var now = UtcNow;
+        var query = db.ProjectInvitations.AsNoTracking().AsQueryable();
+
+        if (status.HasValue)
+            query = query.Where(i => i.Status == status.Value);
+
+        if (projectId.HasValue)
+            query = query.Where(i => i.ProjectId == projectId.Value);
+
+        if (studentId.HasValue)
+            query = query.Where(i => i.StudentId == studentId.Value);
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            query = query.Where(i =>
+                i.Project.Title.Contains(term)
+                || i.Student.FirstName.Contains(term)
+                || i.Student.LastName.Contains(term)
+                || i.Sender.FirstName.Contains(term)
+                || i.Sender.LastName.Contains(term)
+                || i.ProposedRole.Contains(term));
+        }
+
+        var total = await query.CountAsync(ct);
+        var rows = await query
+            .OrderByDescending(i => i.CreatedAt)
+            .ThenByDescending(i => i.InvitationId)
+            .Skip(page.Skip)
+            .Take(page.SafePageSize)
+            .Select(i => new
+            {
+                i.InvitationId,
+                i.ProjectId,
+                ProjectTitle = i.Project.Title,
+                ProjectDescription = i.Project.Description,
+                ProjectStatus = i.Project.Status,
+                CurrentMemberCount = i.Project.Members.Count,
+                i.Project.MaxTeamSize,
+                i.Project.CoverImageUrl,
+                i.StudentId,
+                StudentFirst = i.Student.FirstName,
+                StudentLast = i.Student.LastName,
+                StudentPhotoUrl = i.Student.Profile != null ? i.Student.Profile.PhotoUrl : null,
+                StudentFacultyName = i.Student.Faculty != null ? i.Student.Faculty.Name : null,
+                StudentUniversityName = i.Student.Faculty != null ? i.Student.Faculty.University.Name : null,
+                i.SenderId,
+                SenderFirst = i.Sender.FirstName,
+                SenderLast = i.Sender.LastName,
+                SenderPhotoUrl = i.Sender.Profile != null ? i.Sender.Profile.PhotoUrl : null,
+                i.Message,
+                i.Status,
+                i.CreatedAt,
+                i.RespondedAt,
+                i.ProposedRole,
+                i.ExpiresAt,
+            })
+            .ToListAsync(ct);
+
+        var items = rows.Select(r => new ProjectInvitationDto(
+            r.InvitationId,
+            r.ProjectId,
+            r.ProjectTitle,
+            r.ProjectDescription,
+            r.ProjectStatus,
+            r.CurrentMemberCount,
+            r.MaxTeamSize,
+            r.StudentId,
+            $"{r.StudentFirst} {r.StudentLast}",
+            r.SenderId,
+            $"{r.SenderFirst} {r.SenderLast}",
+            r.Message,
+            r.Status,
+            r.CreatedAt,
+            r.RespondedAt,
+            r.ProposedRole,
+            r.ExpiresAt,
+            r.StudentPhotoUrl,
+            r.SenderPhotoUrl,
+            r.CoverImageUrl,
+            r.StudentFacultyName,
+            r.StudentUniversityName,
+            r.Status == InvitationStatus.Pending && r.ExpiresAt.HasValue && r.ExpiresAt.Value <= now
+        )).ToList();
+
+        return new PagedResult<ProjectInvitationDto>(items, page.SafePage, page.SafePageSize, total);
+    }
+
+    public async Task<ProjectInvitationDto> AdminCancelInvitationAsync(
+        int invitationId,
+        int actorStudentId,
+        string? reason = null,
+        CancellationToken ct = default)
+    {
+        var invitation = await db.ProjectInvitations
+            .Include(i => i.Project).ThenInclude(p => p.Members)
+            .Include(i => i.Student).ThenInclude(s => s.Profile)
+            .Include(i => i.Student).ThenInclude(s => s.Faculty!).ThenInclude(f => f.University)
+            .Include(i => i.Sender).ThenInclude(s => s.Profile)
+            .FirstOrDefaultAsync(i => i.InvitationId == invitationId, ct)
+            ?? throw new NotFoundException($"Project invitation with ID {invitationId} was not found.");
+
+        if (invitation.Status != InvitationStatus.Pending)
+            throw new ConflictException($"Only pending invitations can be cancelled (current status: {invitation.Status}).");
+
+        var now = UtcNow;
+        invitation.Status = InvitationStatus.Cancelled;
+        invitation.RespondedAt = now;
+        invitation.AddDomainEvent(new ProjectInvitationCancelledDomainEvent(
+            invitation.InvitationId,
+            invitation.ProjectId,
+            invitation.Project.Title,
+            invitation.StudentId,
+            actorStudentId > 0 ? actorStudentId : invitation.SenderId,
+            "Platform Administrator"));
+
+        await db.SaveChangesAsync(ct);
+
+        await auditLog.RecordAsync(
+            "AdminInvitationCancelled",
+            "ProjectInvitation",
+            invitation.InvitationId.ToString(),
+            oldValues: new { Status = nameof(InvitationStatus.Pending), invitation.ProjectId, invitation.StudentId },
+            newValues: new { Status = nameof(InvitationStatus.Cancelled), Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim() },
+            actorStudentIdOverride: actorStudentId > 0 ? actorStudentId : null,
+            ct: ct);
+
+        return new ProjectInvitationDto(
+            invitation.InvitationId,
+            invitation.ProjectId,
+            invitation.Project.Title,
+            invitation.Project.Description,
+            invitation.Project.Status,
+            invitation.Project.Members.Count,
+            invitation.Project.MaxTeamSize,
+            invitation.StudentId,
+            $"{invitation.Student.FirstName} {invitation.Student.LastName}",
+            invitation.SenderId,
+            $"{invitation.Sender.FirstName} {invitation.Sender.LastName}",
+            invitation.Message,
+            invitation.Status,
+            invitation.CreatedAt,
+            invitation.RespondedAt,
+            invitation.ProposedRole,
+            invitation.ExpiresAt,
+            invitation.Student.Profile?.PhotoUrl,
+            invitation.Sender.Profile?.PhotoUrl,
+            invitation.Project.CoverImageUrl,
+            invitation.Student.Faculty?.Name,
+            invitation.Student.Faculty?.University?.Name,
+            false);
     }
 
     #endregion

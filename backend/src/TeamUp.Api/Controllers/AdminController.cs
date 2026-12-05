@@ -2,10 +2,12 @@
 // Purpose: Platform administration endpoints for system metrics, guarded role updates, universal soft-delete recovery, and immutable audit logs (STRIDE THR-R-01, THR-E-03).
 
 using System.Security.Claims;
+using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.OutputCaching;
+using Microsoft.AspNetCore.RateLimiting;
 using TeamUp.Api.Controllers.Common;
 using TeamUp.Api.Extensions;
 using TeamUp.Application.Admin;
@@ -16,6 +18,7 @@ using TeamUp.Application.Common.Interfaces;
 using TeamUp.Application.Common.Security;
 using TeamUp.Application.Gamification;
 using TeamUp.Application.Organizations;
+using TeamUp.Application.Projects;
 using TeamUp.Domain.Enums;
 
 namespace TeamUp.Api.Controllers;
@@ -93,11 +96,57 @@ public sealed class AdminController(
         CancellationToken ct = default)
     {
         var result = await adminService.GetAuditLogsAsync(
-            filter.Action, filter.EntityType, filter.ActorStudentId, filter.ToPageRequest(), ct);
+            filter.Action,
+            filter.EntityType,
+            filter.ActorStudentId,
+            filter.ToPageRequest(),
+            filter.From,
+            filter.To,
+            filter.EntityId,
+            filter.Search,
+            ct);
         return OkResponse(result);
     }
 
+    [HttpGet("audit-logs/facets")]
+    [ProducesOk<AuditLogFacetsDto>]
+    public async Task<IActionResult> GetAuditLogFacets(CancellationToken ct = default)
+    {
+        var result = await adminService.GetAuditLogFacetsAsync(ct);
+        return OkResponse(result);
+    }
+
+    [HttpGet("audit-logs/export.csv")]
+    [EnableRateLimiting("export-policy")]
+    [Produces("text/csv")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task ExportAuditLogsCsv(
+        [FromQuery] AuditLogFilterQuery filter,
+        CancellationToken ct = default)
+    {
+        var fileName = $"teamup-audit-logs-{DateTime.UtcNow:yyyyMMdd-HHmm}.csv";
+        Response.StatusCode = StatusCodes.Status200OK;
+        Response.ContentType = "text/csv; charset=utf-8";
+        Response.Headers.ContentDisposition = $"attachment; filename=\"{fileName}\"";
+
+        await using var writer = new StreamWriter(Response.Body, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true), bufferSize: 16 * 1024, leaveOpen: true);
+        await foreach (var line in adminService.StreamAuditLogsCsvAsync(
+            filter.Action,
+            filter.EntityType,
+            filter.ActorStudentId,
+            filter.From,
+            filter.To,
+            filter.EntityId,
+            filter.Search,
+            ct))
+        {
+            await writer.WriteLineAsync(line.AsMemory(), ct);
+        }
+        await writer.FlushAsync(ct);
+    }
+
     [HttpGet("reports/platform-summary.pdf")]
+    [EnableRateLimiting("export-policy")]
     [Produces("application/pdf")]
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
     public async Task<IActionResult> DownloadPlatformSummaryPdf(
@@ -227,6 +276,37 @@ public sealed class AdminController(
             ? "Organization approved and requester promoted to Organization Admin."
             : "Organization request rejected.";
         return OkResponse(result, message);
+    }
+
+    #endregion
+
+    #region Project Invitations Moderation
+
+    [HttpGet("invitations")]
+    [ProducesOk<PagedResult<ProjectInvitationDto>>]
+    public async Task<IActionResult> GetAdminInvitations(
+        [FromQuery] AdminInvitationFilterQuery filter,
+        CancellationToken ct = default)
+    {
+        var result = await adminService.GetAdminInvitationsAsync(
+            filter.Status,
+            filter.ProjectId,
+            filter.StudentId,
+            filter.Search,
+            filter.ToPageRequest(),
+            ct);
+        return OkResponse(result);
+    }
+
+    [HttpPost("invitations/{id:int}/cancel")]
+    [ProducesOk<ProjectInvitationDto>, ProducesNotFound, ProducesConflict]
+    public async Task<IActionResult> CancelAdminInvitation(
+        [FromRoute] int id,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] AdminCancelInvitationRequest? request = null,
+        CancellationToken ct = default)
+    {
+        var result = await adminService.AdminCancelInvitationAsync(id, CurrentStudentId, request?.Reason, ct);
+        return OkResponse(result, "Project invitation cancelled by platform administrator.");
     }
 
     private string ResolveActorEmail() =>

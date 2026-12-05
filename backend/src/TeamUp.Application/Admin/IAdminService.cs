@@ -3,6 +3,7 @@
 
 using TeamUp.Application.Auth;
 using TeamUp.Application.Common;
+using TeamUp.Application.Projects;
 using TeamUp.Domain.Enums;
 
 namespace TeamUp.Application.Admin;
@@ -18,5 +19,31 @@ public interface IAdminService
         string? entityType,
         int? actorStudentId,
         PageRequest page,
+        DateTime? from = null,
+        DateTime? to = null,
+        string? entityId = null,
+        string? search = null,
+        CancellationToken ct = default);
+    Task<AuditLogFacetsDto> GetAuditLogFacetsAsync(CancellationToken ct = default);
+    IAsyncEnumerable<string> StreamAuditLogsCsvAsync(
+        string? action,
+        string? entityType,
+        int? actorStudentId,
+        DateTime? from = null,
+        DateTime? to = null,
+        string? entityId = null,
+        string? search = null,
+        CancellationToken ct = default);
+    Task<PagedResult<ProjectInvitationDto>> GetAdminInvitationsAsync(
+        InvitationStatus? status,
+        int? projectId,
+        int? studentId,
+        string? search,
+        PageRequest page,
+        CancellationToken ct = default);
+    Task<ProjectInvitationDto> AdminCancelInvitationAsync(
+        int invitationId,
+        int actorStudentId,
+        string? reason = null,
         CancellationToken ct = default);
 }

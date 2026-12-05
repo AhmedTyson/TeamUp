@@ -15,7 +15,33 @@ public sealed record AdminDashboardDto(
     int SoftDeletedUniversitiesCount,
     int SoftDeletedFacultiesCount,
     IReadOnlyDictionary<string, int> RoleDistribution,
-    int PendingOrganizationRequestsCount = 0
+    int PendingOrganizationRequestsCount = 0,
+    int SoftDeletedSkillsCount = 0,
+    int SoftDeletedProjectsCount = 0,
+    int SoftDeletedOrganizationsCount = 0,
+    int SoftDeletedEventsCount = 0,
+    int SoftDeletedBadgesCount = 0,
+    int ActiveProjectsCount = 0,
+    int RecruitingProjectsCount = 0,
+    int ActiveSkillsCount = 0,
+    int ActiveOrganizationsCount = 0,
+    int ActiveEventsCount = 0,
+    int ActiveBadgesCount = 0,
+    int TotalAuditLogsCount = 0,
+    int UnverifiedStudentsCount = 0,
+    int PendingProjectApplicationsCount = 0,
+    int PendingProjectInvitationsCount = 0,
+    int AcceptedProjectInvitationsCount = 0,
+    double InvitationAcceptanceRatePercent = 0
+);
+
+public sealed record AuditLogFacetsDto(
+    IReadOnlyList<string> Actions,
+    IReadOnlyList<string> EntityTypes
+);
+
+public sealed record AdminCancelInvitationRequest(
+    string? Reason = null
 );
 
 public sealed record UpdateUserRoleRequest(

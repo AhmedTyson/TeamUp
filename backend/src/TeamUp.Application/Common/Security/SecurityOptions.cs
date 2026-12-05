@@ -89,6 +89,12 @@ public sealed class RateLimitingOptions
     [Range(1, 100000)]
     public int UploadPermitLimit { get; set; } = 10;
 
+    [Range(1, 100000)]
+    public int ExportPermitLimit { get; set; } = 5;
+
+    [Range(1, 100000)]
+    public int CheckInPermitLimit { get; set; } = 10;
+
     [Range(1, 3600)]
     public int WindowSeconds { get; set; } = 60;
 }

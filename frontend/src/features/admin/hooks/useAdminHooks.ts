@@ -1,11 +1,12 @@
 /**
- * @date 2026-11-22
- * @purpose TanStack Query hooks for PlatformAdmin dashboard KPIs, academic catalog CRUD, student roles, soft-delete recovery, and audit logs.
+ * @date 2026-12-06
+ * @purpose TanStack Query hooks for PlatformAdmin governance with narrow, surgical query invalidations.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   adminApi,
   universitiesApi,
+  type AdminInvitationQueryParams,
   type AdminLeaderboardDigestPayload,
   type AdminProjectMatchDigestPayload,
   type AdminStudentSearchParams,
@@ -21,12 +22,19 @@ import {
   type UpdateUniversityPayload,
   type UserRole,
 } from "@/api";
+import { QUERY_CACHE } from "@/lib/queryClient";
 import { queryKeys } from "@/lib/queryKeys";
+
+const AUDIT_LOGS_PREFIX = ["admin", "audit-logs"] as const;
+const SOFT_DELETED_PREFIX = ["admin", "soft-deleted"] as const;
+const ORG_REQUESTS_PREFIX = ["admin", "organization-requests"] as const;
+const ADMIN_INVITATIONS_PREFIX = ["admin", "invitations"] as const;
 
 export function useAdminDashboardQuery() {
   return useQuery({
     queryKey: queryKeys.admin.dashboard,
     queryFn: ({ signal }) => adminApi.getDashboard(signal),
+    ...QUERY_CACHE.DASHBOARD,
   });
 }
 
@@ -50,8 +58,11 @@ export function useCreateUniversityMutation() {
   return useMutation({
     mutationFn: (payload: CreateUniversityPayload) => universitiesApi.create(payload),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.universities.all });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.all });
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.universities.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.admin.dashboard }),
+        queryClient.invalidateQueries({ queryKey: AUDIT_LOGS_PREFIX }),
+      ]);
     },
   });
 }
@@ -62,8 +73,10 @@ export function useUpdateUniversityMutation() {
     mutationFn: ({ id, payload }: { id: number; payload: UpdateUniversityPayload }) =>
       universitiesApi.update(id, payload),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.universities.all });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.all });
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.universities.all }),
+        queryClient.invalidateQueries({ queryKey: AUDIT_LOGS_PREFIX }),
+      ]);
     },
   });
 }
@@ -73,8 +86,12 @@ export function useDeleteUniversityMutation() {
   return useMutation({
     mutationFn: (id: number) => universitiesApi.remove(id),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.universities.all });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.all });
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.universities.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.admin.dashboard }),
+        queryClient.invalidateQueries({ queryKey: SOFT_DELETED_PREFIX }),
+        queryClient.invalidateQueries({ queryKey: AUDIT_LOGS_PREFIX }),
+      ]);
     },
   });
 }
@@ -90,11 +107,13 @@ export function useCreateFacultyMutation() {
       payload: CreateFacultyPayload;
     }) => universitiesApi.createFaculty(universityId, payload),
     onSuccess: (_data, variables) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.universities.all });
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.universities.faculties(variables.universityId),
-      });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.all });
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.universities.all }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.universities.faculties(variables.universityId),
+        }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.admin.dashboard }),
+      ]);
     },
   });
 }
@@ -111,11 +130,12 @@ export function useUpdateFacultyMutation() {
       payload: UpdateFacultyPayload;
     }) => universitiesApi.updateFaculty(facultyId, payload),
     onSuccess: (_data, variables) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.universities.all });
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.universities.faculties(variables.universityId),
-      });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.all });
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.universities.all }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.universities.faculties(variables.universityId),
+        }),
+      ]);
     },
   });
 }
@@ -126,11 +146,14 @@ export function useDeleteFacultyMutation() {
     mutationFn: ({ facultyId }: { facultyId: number; universityId: number }) =>
       universitiesApi.removeFaculty(facultyId),
     onSuccess: (_data, variables) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.universities.all });
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.universities.faculties(variables.universityId),
-      });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.all });
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.universities.all }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.universities.faculties(variables.universityId),
+        }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.admin.dashboard }),
+        queryClient.invalidateQueries({ queryKey: SOFT_DELETED_PREFIX }),
+      ]);
     },
   });
 }
@@ -148,8 +171,11 @@ export function useUpdateStudentRoleMutation() {
     mutationFn: ({ studentId, role }: { studentId: number; role: UserRole }) =>
       adminApi.updateStudentRole(studentId, { role }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.students.all });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.all });
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.students.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.admin.dashboard }),
+        queryClient.invalidateQueries({ queryKey: AUDIT_LOGS_PREFIX }),
+      ]);
     },
   });
 }
@@ -167,17 +193,29 @@ export function useRestoreEntityMutation() {
   return useMutation({
     mutationFn: ({ entityType, id }: { entityType: string; id: number }) =>
       adminApi.restoreEntity(entityType.toLowerCase(), id),
-    onSuccess: () => {
-      void Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.admin.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.universities.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.skills.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.projects.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.organizations.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.events.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.badges.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.students.all }),
-      ]);
+    onSuccess: (_msg, variables) => {
+      const normalized = variables.entityType.toLowerCase();
+      const tasks: Promise<void>[] = [
+        queryClient.invalidateQueries({ queryKey: queryKeys.admin.dashboard }),
+        queryClient.invalidateQueries({ queryKey: SOFT_DELETED_PREFIX }),
+        queryClient.invalidateQueries({ queryKey: AUDIT_LOGS_PREFIX }),
+      ];
+      if (normalized === "university" || normalized === "faculty") {
+        tasks.push(queryClient.invalidateQueries({ queryKey: queryKeys.universities.all }));
+      } else if (normalized === "skill") {
+        tasks.push(queryClient.invalidateQueries({ queryKey: queryKeys.skills.all }));
+      } else if (normalized === "project") {
+        tasks.push(queryClient.invalidateQueries({ queryKey: queryKeys.projects.all }));
+      } else if (normalized === "organization") {
+        tasks.push(queryClient.invalidateQueries({ queryKey: queryKeys.organizations.all }));
+      } else if (normalized === "event") {
+        tasks.push(queryClient.invalidateQueries({ queryKey: queryKeys.events.all }));
+      } else if (normalized === "badge") {
+        tasks.push(queryClient.invalidateQueries({ queryKey: queryKeys.badges.all }));
+      } else if (normalized === "student") {
+        tasks.push(queryClient.invalidateQueries({ queryKey: queryKeys.students.all }));
+      }
+      void Promise.all(tasks);
     },
   });
 }
@@ -189,10 +227,45 @@ export function useAuditLogsQuery(params: AuditLogQueryParams) {
   });
 }
 
+export function useAuditLogFacetsQuery() {
+  return useQuery({
+    queryKey: queryKeys.admin.auditLogFacets,
+    queryFn: ({ signal }) => adminApi.getAuditLogFacets(signal),
+    ...QUERY_CACHE.DASHBOARD,
+    retry: false,
+  });
+}
+
+export function useAdminInvitationsQuery(params: AdminInvitationQueryParams) {
+  return useQuery({
+    queryKey: queryKeys.admin.invitations(params),
+    queryFn: ({ signal }) => adminApi.getInvitations(params, signal),
+    ...QUERY_CACHE.LIVE,
+  });
+}
+
+export function useAdminCancelInvitationMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ invitationId, reason }: { invitationId: number; reason?: string }) =>
+      adminApi.cancelInvitation(invitationId, reason),
+    onSuccess: (cancelled) => {
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ADMIN_INVITATIONS_PREFIX }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.admin.dashboard }),
+        queryClient.invalidateQueries({ queryKey: AUDIT_LOGS_PREFIX }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.projects.workspace(cancelled.projectId) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.invitations.all }),
+      ]);
+    },
+  });
+}
+
 export function useAdminEmailTemplatesQuery() {
   return useQuery({
     queryKey: queryKeys.admin.templates,
     queryFn: ({ signal }) => adminApi.getEmailTemplates(signal),
+    ...QUERY_CACHE.CATALOG,
   });
 }
 
@@ -201,6 +274,7 @@ export function useAdminTemplatePreviewQuery(templateName: string | null) {
     queryKey: queryKeys.admin.templatePreview(templateName ?? ""),
     queryFn: ({ signal }) => adminApi.getEmailTemplatePreview(templateName!, signal),
     enabled: Boolean(templateName),
+    ...QUERY_CACHE.CATALOG,
   });
 }
 
@@ -209,7 +283,7 @@ export function useSendPlatformReportMutation() {
   return useMutation({
     mutationFn: (payload?: SendAdminReportPayload) => adminApi.sendPlatformSummaryReport(payload),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.all });
+      void queryClient.invalidateQueries({ queryKey: AUDIT_LOGS_PREFIX });
     },
   });
 }
@@ -220,7 +294,7 @@ export function useDispatchLeaderboardDigestMutation() {
     mutationFn: (payload: AdminLeaderboardDigestPayload) =>
       adminApi.dispatchLeaderboardDigest(payload),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.all });
+      void queryClient.invalidateQueries({ queryKey: AUDIT_LOGS_PREFIX });
     },
   });
 }
@@ -231,7 +305,7 @@ export function useDispatchProjectMatchDigestMutation() {
     mutationFn: (payload: AdminProjectMatchDigestPayload) =>
       adminApi.dispatchProjectMatchDigest(payload),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.all });
+      void queryClient.invalidateQueries({ queryKey: AUDIT_LOGS_PREFIX });
     },
   });
 }
@@ -255,7 +329,9 @@ export function useReviewOrganizationRequestMutation() {
     }) => adminApi.reviewOrganizationRequest(requestId, payload),
     onSuccess: () => {
       void Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.admin.all }),
+        queryClient.invalidateQueries({ queryKey: ORG_REQUESTS_PREFIX }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.admin.dashboard }),
+        queryClient.invalidateQueries({ queryKey: AUDIT_LOGS_PREFIX }),
         queryClient.invalidateQueries({ queryKey: queryKeys.organizations.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.students.all }),
       ]);

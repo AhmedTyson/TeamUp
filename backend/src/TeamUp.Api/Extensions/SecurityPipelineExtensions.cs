@@ -83,8 +83,8 @@ public static class SecurityPipelineExtensions
                 {
                     policy.WithOrigins(allowedOrigins)
                         .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
-                        .WithHeaders("Authorization", "Content-Type", "Accept", "X-Requested-With")
-                        .WithExposedHeaders("Content-Disposition")
+                        .WithHeaders("Authorization", "Content-Type", "Accept", "X-Requested-With", "X-Correlation-Id")
+                        .WithExposedHeaders("Content-Disposition", "X-Correlation-Id")
                         .AllowCredentials();
                 }
             });
@@ -112,6 +112,7 @@ public static class SecurityPipelineExtensions
                     ValidIssuer = opt.Issuer,
                     ValidAudience = opt.Audience,
                     IssuerSigningKey = new SymmetricSecurityKey(key),
+                    ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
                     ClockSkew = TimeSpan.Zero,
                 };
 
@@ -247,6 +248,24 @@ public static class SecurityPipelineExtensions
                         : $"invite:ip:{ResolveClientIp(httpContext)}";
                     return CreateFixedWindowPartition(partitionKey, Math.Max(1, invitationLimits.PermitLimitPerMinute), rateWindow);
                 });
+
+                options.AddPolicy("export-policy", httpContext =>
+                {
+                    var studentId = httpContext.User.StudentId;
+                    var partitionKey = studentId > 0
+                        ? $"export:user:{studentId}"
+                        : $"export:ip:{ResolveClientIp(httpContext)}";
+                    return CreateFixedWindowPartition(partitionKey, Math.Max(1, rateLimits.ExportPermitLimit), rateWindow);
+                });
+
+                options.AddPolicy("checkin-policy", httpContext =>
+                {
+                    var studentId = httpContext.User.StudentId;
+                    var partitionKey = studentId > 0
+                        ? $"checkin:user:{studentId}"
+                        : $"checkin:ip:{ResolveClientIp(httpContext)}";
+                    return CreateFixedWindowPartition(partitionKey, Math.Max(1, rateLimits.CheckInPermitLimit), rateWindow);
+                });
             });
 
         return services;
@@ -300,6 +319,32 @@ public static class SecurityPipelineExtensions
             EmailSmtpHost: app.Configuration["Email:SmtpHost"]));
 
         app.UseForwardedHeaders();
+
+        // Correlation ID middleware (accepts sanitized alphanumeric/hyphen/underscore/dot <= 64 chars or falls back to TraceIdentifier).
+        app.Use(async (context, next) =>
+        {
+            var incoming = context.Request.Headers["X-Correlation-Id"].FirstOrDefault()?.Trim();
+            var correlationId = !string.IsNullOrEmpty(incoming)
+                && incoming.Length <= 64
+                && incoming.All(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.')
+                    ? incoming
+                    : context.TraceIdentifier;
+
+            context.TraceIdentifier = correlationId;
+            context.Items["CorrelationId"] = correlationId;
+            context.Response.OnStarting(() =>
+            {
+                context.Response.Headers["X-Correlation-Id"] = correlationId;
+                return Task.CompletedTask;
+            });
+
+            var logger = context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger("TeamUp.Request");
+            using (logger?.BeginScope(new Dictionary<string, object> { ["CorrelationId"] = correlationId }))
+            {
+                await next();
+            }
+        });
+
         app.UseExceptionHandler();
         app.UseStatusCodePages(async context =>
         {
@@ -325,6 +370,7 @@ public static class SecurityPipelineExtensions
             context.Response.Headers["X-Frame-Options"] = "DENY";
             context.Response.Headers["Referrer-Policy"] = "no-referrer";
             context.Response.Headers["X-Permitted-Cross-Domain-Policies"] = "none";
+            context.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
             var path = context.Request.Path.Value;
             var isHtmlPreview = path?.EndsWith("/report", StringComparison.OrdinalIgnoreCase) == true
                 || path?.Contains("/templates/preview/", StringComparison.OrdinalIgnoreCase) == true;
@@ -332,7 +378,7 @@ public static class SecurityPipelineExtensions
                 || context.Request.Path.StartsWithSegments("/logos", StringComparison.OrdinalIgnoreCase)
                 || context.Request.Path.StartsWithSegments("/api/v1/images", StringComparison.OrdinalIgnoreCase);
             context.Response.Headers["Content-Security-Policy"] = isHtmlPreview
-                ? "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https:; frame-ancestors 'none'"
+                ? "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https: data:; frame-ancestors 'none'"
                 : isStaticAsset
                     ? "default-src 'none'; img-src 'self'; frame-ancestors 'none'"
                     : "default-src 'none'; frame-ancestors 'none'";

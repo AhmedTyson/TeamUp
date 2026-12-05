@@ -4,7 +4,7 @@
  */
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Building2, ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -23,6 +23,7 @@ import {
   UniversityLogo,
   type DataTableColumn,
 } from "@/components/ui";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { cn } from "@/lib/cn";
 import { mapApiErrorsToForm } from "@/lib/formErrors";
 import { isSafeHttpUrl } from "@/lib/urlValidation";
@@ -46,27 +47,53 @@ export function AdminCatalogPage() {
   const initialSearch = searchParams.get("search") ?? "";
 
   const [search, setSearch] = useState(initialSearch);
+  const debouncedSearch = useDebouncedValue(search, 300);
   const [page, setPage] = useState(initialPage);
   const [pageSize, setPageSize] = useState(initialPageSize);
-  const [selectedUniversity, setSelectedUniversity] = useState<UniversitySummary | null>(null);
+  const initialSelectedId = Number.parseInt(searchParams.get("selected") ?? "", 10);
+  const [selectedUniversityId, setSelectedUniversityId] = useState<number | null>(
+    Number.isInteger(initialSelectedId) && initialSelectedId > 0 ? initialSelectedId : null,
+  );
   const [editingUniversity, setEditingUniversity] = useState<UniversitySummary | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [deletingUniversity, setDeletingUniversity] = useState<UniversitySummary | null>(null);
   const [formError, setFormError] = useState<unknown>(null);
 
-  const syncQueryParams = (nextPage: number, nextPageSize: number, nextSearch: string) => {
+  const syncQueryParams = (
+    nextPage: number,
+    nextPageSize: number,
+    nextSearch: string,
+    nextSelectedId: number | null = selectedUniversityId,
+  ) => {
     const next = new URLSearchParams();
     if (nextPage > 1) next.set("page", String(nextPage));
     if (nextPageSize !== DEFAULT_PAGE_SIZE) next.set("pageSize", String(nextPageSize));
     if (nextSearch.trim()) next.set("search", nextSearch.trim());
+    if (nextSelectedId) next.set("selected", String(nextSelectedId));
     setSearchParams(next, { replace: true });
   };
 
   const universitiesQuery = useUniversitiesListQuery({
-    search: search.trim() || undefined,
+    search: debouncedSearch.trim() || undefined,
     page,
     pageSize,
   });
+
+  // Derive selected university from fresh query data so inline edits immediately update FacultyManagerPanel.
+  const selectedUniversity = useMemo(
+    () =>
+      selectedUniversityId !== null
+        ? (universitiesQuery.data?.items.find((u) => u.universityId === selectedUniversityId) ??
+            null)
+        : null,
+    [selectedUniversityId, universitiesQuery.data?.items],
+  );
+
+  const selectUniversity = (uni: UniversitySummary | null) => {
+    const nextId = uni ? uni.universityId : null;
+    setSelectedUniversityId(nextId);
+    syncQueryParams(page, pageSize, search, nextId);
+  };
 
   const createMutation = useCreateUniversityMutation();
   const updateMutation = useUpdateUniversityMutation();
@@ -78,9 +105,10 @@ export function AdminCatalogPage() {
     handleSubmit,
     reset,
     setError,
-    formState: { errors },
+    formState: { errors, isDirty },
   } = useForm<UniversityFormValues>({
     resolver: zodResolver(universityFormSchema),
+    mode: "onTouched",
     defaultValues: { name: "", city: "", country: "", website: "", logoUrl: "" },
   });
 
@@ -140,8 +168,8 @@ export function AdminCatalogPage() {
     try {
       await deleteMutation.mutateAsync(deletingUniversity.universityId);
       toast.success(`"${deletingUniversity.name}" moved to archive.`);
-      if (selectedUniversity?.universityId === deletingUniversity.universityId) {
-        setSelectedUniversity(null);
+      if (selectedUniversityId === deletingUniversity.universityId) {
+        selectUniversity(null);
       }
       setDeletingUniversity(null);
     } catch (error: unknown) {
@@ -215,7 +243,7 @@ export function AdminCatalogPage() {
             <Button
               size="sm"
               variant={isSelected ? "primary" : "secondary"}
-              onClick={() => setSelectedUniversity(isSelected ? null : row)}
+              onClick={() => selectUniversity(isSelected ? null : row)}
             >
               {isSelected ? "Viewing Faculties" : "Manage Faculties"}
             </Button>
@@ -327,7 +355,7 @@ export function AdminCatalogPage() {
               universityId={selectedUniversity.universityId}
               universityName={selectedUniversity.name}
               universityLogoUrl={selectedUniversity.logoUrl}
-              onClose={() => setSelectedUniversity(null)}
+              onClose={() => selectUniversity(null)}
             />
           </div>
         )}
@@ -338,6 +366,8 @@ export function AdminCatalogPage() {
         onClose={() => setIsModalOpen(false)}
         title={editingUniversity ? "Edit University" : "Add University"}
         description="Enter the official university name, campus city, public website, and emblem path."
+        preventClose={isSaving}
+        isDirty={isDirty}
       >
         <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
           {formError !== null && <ErrorBanner error={formError} />}

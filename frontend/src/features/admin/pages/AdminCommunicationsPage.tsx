@@ -4,6 +4,7 @@
  */
 import {
   Download,
+  Eye,
   FileText,
   Loader2,
   Mail,
@@ -23,7 +24,8 @@ import {
   type DigestDispatchMode,
   type DigestDispatchResultDto,
 } from "@/api";
-import { Badge, Button, ConfirmDialog, ErrorBanner, Input } from "@/components/ui";
+import { Badge, Button, ConfirmDialog, ErrorBanner, Input, Modal } from "@/components/ui";
+import { triggerBlobDownload } from "@/lib/downloadFile";
 import { AdminConsoleLayout } from "../components/AdminConsoleLayout";
 import {
   useAdminEmailTemplatesQuery,
@@ -57,13 +59,7 @@ export function AdminCommunicationsPage() {
 
   const [activeDigestTab, setActiveDigestTab] = useState<DigestTab>("leaderboard");
   const [digestPeriodLabel, setDigestPeriodLabel] = useState("WEEKLY CAMPUS DISPATCH");
-  const [newsItems, setNewsItems] = useState<CampusNewsItem[]>([
-    {
-      category: "COMPETITION · FCAI",
-      headline: "Spring Inter-University Hackathon Registration Open",
-      summary: "Form cross-faculty engineering squads of 3 to 5 members before Friday.",
-    },
-  ]);
+  const [newsItems, setNewsItems] = useState<CampusNewsItem[]>([]);
   const [draftCategory, setDraftCategory] = useState("");
   const [draftHeadline, setDraftHeadline] = useState("");
   const [draftSummary, setDraftSummary] = useState("");
@@ -71,6 +67,10 @@ export function AdminCommunicationsPage() {
   const [maxMatchesPerStudent, setMaxMatchesPerStudent] = useState(4);
   const [minMatchPercentage, setMinMatchPercentage] = useState(20);
   const [pendingBroadcastKind, setPendingBroadcastKind] = useState<DigestTab | null>(null);
+  const [activeAction, setActiveAction] = useState<
+    "lb-test" | "lb-dry" | "lb-broadcast" | "pm-test" | "pm-dry" | "pm-broadcast" | null
+  >(null);
+  const [dryRunPreview, setDryRunPreview] = useState<DigestDispatchResultDto | null>(null);
   const [lastDigestReceipt, setLastDigestReceipt] = useState<DigestDispatchResultDto | null>(null);
 
   const templatesQuery = useAdminEmailTemplatesQuery();
@@ -86,18 +86,7 @@ export function AdminCommunicationsPage() {
       const { blob, fileName } = await adminApi.downloadPlatformSummaryPdf(
         reportPeriod.trim() || undefined,
       );
-      if (typeof URL.createObjectURL === "function") {
-        const objectUrl = URL.createObjectURL(blob);
-        const anchor = document.createElement("a");
-        anchor.href = objectUrl;
-        anchor.download = fileName;
-        document.body.appendChild(anchor);
-        anchor.click();
-        anchor.remove();
-        if (typeof URL.revokeObjectURL === "function") {
-          URL.revokeObjectURL(objectUrl);
-        }
-      }
+      triggerBlobDownload(blob, fileName);
       toast.success(`Downloaded ${fileName}`);
     } catch (error: unknown) {
       toast.error(error instanceof Error ? error.message : "Failed to download PDF report.");
@@ -137,42 +126,62 @@ export function AdminCommunicationsPage() {
     setDraftSummary("");
   };
 
-  const runLeaderboardDispatch = async (mode: DigestDispatchMode) => {
+  const runLeaderboardDispatch = async (mode: DigestDispatchMode, dryRun = false) => {
+    setActiveAction(dryRun ? "lb-dry" : mode === "TestToMe" ? "lb-test" : "lb-broadcast");
     try {
       const result = await dispatchLeaderboardMutation.mutateAsync({
         mode,
         periodLabel: digestPeriodLabel.trim() || undefined,
         newsItems,
+        ...(dryRun ? { dryRun: true } : {}),
       });
       setLastDigestReceipt(result);
-      toast.success(
-        mode === "TestToMe"
-          ? "Sent test Leaderboard Digest to your admin email."
-          : `Dispatched Leaderboard Digest to ${result.sentCount} opted-in student(s).`,
-      );
+      if (dryRun) {
+        setDryRunPreview(result);
+        toast.info(
+          `Dry-run complete: ${result.eligibleRecipientsCount} eligible student(s) would receive this issue.`,
+        );
+      } else {
+        toast.success(
+          mode === "TestToMe"
+            ? "Sent test Leaderboard Digest to your admin email."
+            : `Dispatched Leaderboard Digest to ${result.sentCount} opted-in student(s).`,
+        );
+      }
     } catch (error: unknown) {
       toast.error(error instanceof Error ? error.message : "Failed to send Leaderboard Digest.");
     } finally {
+      setActiveAction(null);
       setPendingBroadcastKind(null);
     }
   };
 
-  const runMatchDispatch = async (mode: DigestDispatchMode) => {
+  const runMatchDispatch = async (mode: DigestDispatchMode, dryRun = false) => {
+    setActiveAction(dryRun ? "pm-dry" : mode === "TestToMe" ? "pm-test" : "pm-broadcast");
     try {
       const result = await dispatchMatchMutation.mutateAsync({
         mode,
         maxMatchesPerStudent,
         minMatchPercentage,
+        ...(dryRun ? { dryRun: true } : {}),
       });
       setLastDigestReceipt(result);
-      toast.success(
-        mode === "TestToMe"
-          ? "Sent test Project Match Digest to your admin email."
-          : `Dispatched Project Match Digest to ${result.sentCount} opted-in student(s).`,
-      );
+      if (dryRun) {
+        setDryRunPreview(result);
+        toast.info(
+          `Dry-run complete: ${result.eligibleRecipientsCount} eligible student(s) matched.`,
+        );
+      } else {
+        toast.success(
+          mode === "TestToMe"
+            ? "Sent test Project Match Digest to your admin email."
+            : `Dispatched Project Match Digest to ${result.sentCount} opted-in student(s).`,
+        );
+      }
     } catch (error: unknown) {
       toast.error(error instanceof Error ? error.message : "Failed to send Project Match Digest.");
     } finally {
+      setActiveAction(null);
       setPendingBroadcastKind(null);
     }
   };
@@ -326,7 +335,8 @@ export function AdminCommunicationsPage() {
               <iframe
                 title="Email template preview"
                 srcDoc={previewQuery.data ?? ""}
-                sandbox="allow-same-origin"
+                sandbox=""
+                referrerPolicy="no-referrer"
                 className={`min-h-[620px] border border-[#E2E6E0] bg-white transition-all ${
                   previewViewport === "mobile" ? "w-full max-w-[375px]" : "w-full max-w-[660px]"
                 }`}
@@ -393,6 +403,12 @@ export function AdminCommunicationsPage() {
                 </Badge>
               </div>
 
+              {newsItems.length === 0 && (
+                <p className="rounded-lg border border-dashed border-white/10 px-3 py-3 text-center text-xs text-white/45">
+                  No news blurbs added yet. Add verified campus announcements below before broadcasting.
+                </p>
+              )}
+
               {newsItems.map((item, idx) => (
                 <div
                   key={`${item.headline}-${idx}`}
@@ -455,8 +471,19 @@ export function AdminCommunicationsPage() {
             <div className="flex flex-wrap items-center justify-end gap-3">
               <Button
                 type="button"
+                variant="ghost"
+                isLoading={activeAction === "lb-dry"}
+                disabled={dispatchLeaderboardMutation.isPending}
+                onClick={() => void runLeaderboardDispatch("Broadcast", true)}
+                leftIcon={<Eye className="size-4" aria-hidden="true" />}
+              >
+                Dry-Run Preview
+              </Button>
+              <Button
+                type="button"
                 variant="outline"
-                isLoading={dispatchLeaderboardMutation.isPending}
+                isLoading={activeAction === "lb-test"}
+                disabled={dispatchLeaderboardMutation.isPending}
                 onClick={() => void runLeaderboardDispatch("TestToMe")}
                 leftIcon={<Mail className="size-4" aria-hidden="true" />}
               >
@@ -465,7 +492,8 @@ export function AdminCommunicationsPage() {
               <Button
                 type="button"
                 variant="primary"
-                isLoading={dispatchLeaderboardMutation.isPending}
+                isLoading={activeAction === "lb-broadcast"}
+                disabled={dispatchLeaderboardMutation.isPending}
                 onClick={() => setPendingBroadcastKind("leaderboard")}
                 leftIcon={<Send className="size-4" aria-hidden="true" />}
               >
@@ -501,8 +529,19 @@ export function AdminCommunicationsPage() {
             <div className="flex flex-wrap items-center justify-end gap-3">
               <Button
                 type="button"
+                variant="ghost"
+                isLoading={activeAction === "pm-dry"}
+                disabled={dispatchMatchMutation.isPending}
+                onClick={() => void runMatchDispatch("Broadcast", true)}
+                leftIcon={<Eye className="size-4" aria-hidden="true" />}
+              >
+                Dry-Run Preview
+              </Button>
+              <Button
+                type="button"
                 variant="outline"
-                isLoading={dispatchMatchMutation.isPending}
+                isLoading={activeAction === "pm-test"}
+                disabled={dispatchMatchMutation.isPending}
                 onClick={() => void runMatchDispatch("TestToMe")}
                 leftIcon={<Mail className="size-4" aria-hidden="true" />}
               >
@@ -511,7 +550,8 @@ export function AdminCommunicationsPage() {
               <Button
                 type="button"
                 variant="primary"
-                isLoading={dispatchMatchMutation.isPending}
+                isLoading={activeAction === "pm-broadcast"}
+                disabled={dispatchMatchMutation.isPending}
                 onClick={() => setPendingBroadcastKind("project-matches")}
                 leftIcon={<Send className="size-4" aria-hidden="true" />}
               >
@@ -555,6 +595,33 @@ export function AdminCommunicationsPage() {
           dispatchLeaderboardMutation.isPending || dispatchMatchMutation.isPending
         }
       />
+      <Modal
+        open={dryRunPreview !== null}
+        onClose={() => setDryRunPreview(null)}
+        size="xl"
+        title={`Dry-Run Preview · ${dryRunPreview?.digestType ?? "Digest"}`}
+        description={
+          dryRunPreview
+            ? `Eligible recipients: ${dryRunPreview.eligibleRecipientsCount} · Skipped: ${dryRunPreview.skippedCount} · No emails were sent.`
+            : undefined
+        }
+      >
+        {dryRunPreview?.previewHtml ? (
+          <div className="flex justify-center rounded-xl border border-white/10 bg-[#f3f5f2] p-3">
+            <iframe
+              title="Digest dry-run preview"
+              srcDoc={dryRunPreview.previewHtml}
+              sandbox=""
+              referrerPolicy="no-referrer"
+              className="min-h-[520px] w-full max-w-[660px] border border-[#E2E6E0] bg-white"
+            />
+          </div>
+        ) : (
+          <p className="py-8 text-center text-sm text-white/60">
+            Dry-run completed with {dryRunPreview?.eligibleRecipientsCount ?? 0} eligible recipient(s). No preview HTML was generated.
+          </p>
+        )}
+      </Modal>
     </AdminConsoleLayout>
   );
 }

@@ -109,7 +109,8 @@ public sealed record StudentDirectoryQuery(
     int? FacultyId = null,
     int? AcademicYear = null,
     int Page = 1,
-    int PageSize = 20
+    int PageSize = 20,
+    UserRole? Role = null
 )
 {
     /// <summary>Aggressive directory page-size cap preventing bulk student roster harvesting (STRIDE THR-I-01).</summary>

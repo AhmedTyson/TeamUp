@@ -117,15 +117,15 @@ export function AdminGamificationGovernance() {
   });
 
   const manualAwardMutation = useMutation({
-    mutationFn: async () => {
-      if (!awardStudentId || !awardBadgeId) {
+    mutationFn: async (vars: { studentId: number; badgeId: number }) => {
+      if (!vars.studentId || !vars.badgeId) {
         throw new Error("Student ID and Badge ID are required.");
       }
-      return badgesApi.manualAwardBadge(awardStudentId, awardBadgeId);
+      return badgesApi.manualAwardBadge(vars.studentId, vars.badgeId);
     },
-    onSuccess: async () => {
+    onSuccess: async (_data, vars) => {
       toast.success("Badge successfully awarded to student.");
-      await invalidateGamification(queryClient, awardStudentId);
+      await invalidateGamification(queryClient, vars.studentId);
       setAwardStudentId(0);
       setAwardBadgeId(0);
     },
@@ -136,20 +136,25 @@ export function AdminGamificationGovernance() {
   });
 
   const scoreAdjustmentMutation = useMutation({
-    mutationFn: async () => {
-      if (!adjustStudentId || !adjustReason.trim()) {
+    mutationFn: async (vars: {
+      studentId: number;
+      points: number;
+      reason: string;
+      sourceType: ScoreSourceType;
+    }) => {
+      if (!vars.studentId || !vars.reason.trim()) {
         throw new Error("Student ID and adjustment reason are required.");
       }
       return gamificationApi.createScoreTransaction({
-        studentId: adjustStudentId,
-        points: Number(adjustPoints),
-        reason: adjustReason.trim(),
-        sourceType: adjustSourceType,
+        studentId: vars.studentId,
+        points: Number(vars.points),
+        reason: vars.reason.trim(),
+        sourceType: vars.sourceType,
       });
     },
-    onSuccess: async () => {
+    onSuccess: async (_data, vars) => {
       toast.success("Score adjustment transaction recorded.");
-      await invalidateGamification(queryClient, adjustStudentId);
+      await invalidateGamification(queryClient, vars.studentId);
       setAdjustReason("");
       setAdjustStudentId(0);
       setAdjustPoints(50);
@@ -306,7 +311,7 @@ export function AdminGamificationGovernance() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            manualAwardMutation.mutate();
+            manualAwardMutation.mutate({ studentId: awardStudentId, badgeId: awardBadgeId });
           }}
           className="max-w-md space-y-4"
         >
@@ -352,7 +357,12 @@ export function AdminGamificationGovernance() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            scoreAdjustmentMutation.mutate();
+            scoreAdjustmentMutation.mutate({
+              studentId: adjustStudentId,
+              points: Number(adjustPoints),
+              reason: adjustReason.trim(),
+              sourceType: adjustSourceType,
+            });
           }}
           className="max-w-md space-y-4"
         >

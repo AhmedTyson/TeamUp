@@ -37,6 +37,21 @@ public sealed record AuditLogFilterQuery(
     [property: FromQuery(Name = "entityType")] string? EntityType = null,
     [property: FromQuery(Name = "actorStudentId")] int? ActorStudentId = null,
     [property: FromQuery(Name = "page")] int Page = 1,
+    [property: FromQuery(Name = "pageSize")] int PageSize = 20,
+    [property: FromQuery(Name = "from")] DateTime? From = null,
+    [property: FromQuery(Name = "to")] DateTime? To = null,
+    [property: FromQuery(Name = "entityId")] string? EntityId = null,
+    [property: FromQuery(Name = "search")] string? Search = null)
+{
+    public PageRequest ToPageRequest() => new(Page, PageSize);
+}
+
+public sealed record AdminInvitationFilterQuery(
+    [property: FromQuery(Name = "status")] InvitationStatus? Status = null,
+    [property: FromQuery(Name = "projectId")] int? ProjectId = null,
+    [property: FromQuery(Name = "studentId")] int? StudentId = null,
+    [property: FromQuery(Name = "search")] string? Search = null,
+    [property: FromQuery(Name = "page")] int Page = 1,
     [property: FromQuery(Name = "pageSize")] int PageSize = 20)
 {
     public PageRequest ToPageRequest() => new(Page, PageSize);

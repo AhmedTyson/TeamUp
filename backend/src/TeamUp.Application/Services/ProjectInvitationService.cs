@@ -79,7 +79,7 @@ public sealed class ProjectInvitationService(
     private async Task<IReadOnlyList<ProjectInvitationDto>> SendInvitationsCoreAsync(
         int actorStudentId,
         int projectId,
-        IReadOnlyList<int> distinctIds,
+        List<int> distinctIds,
         string? message,
         string? proposedRole,
         int? expiresInDays,
