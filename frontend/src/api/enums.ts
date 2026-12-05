@@ -142,6 +142,14 @@ export const APPLICATION_STATUSES = {
 } as const;
 export type ApplicationStatus = (typeof APPLICATION_STATUSES)[keyof typeof APPLICATION_STATUSES];
 
+export const INVITATION_STATUSES = {
+  Pending: "Pending",
+  Accepted: "Accepted",
+  Rejected: "Rejected",
+  Cancelled: "Cancelled",
+} as const;
+export type InvitationStatus = (typeof INVITATION_STATUSES)[keyof typeof INVITATION_STATUSES];
+
 export const PROJECT_TASK_STATUSES = {
   Todo: "Todo",
   InProgress: "InProgress",
@@ -203,6 +211,7 @@ export const NOTIFICATION_TYPES = {
   TaskAssigned: "TaskAssigned",
   BadgeEarned: "BadgeEarned",
   EventReminder: "EventReminder",
+  ProjectInvitation: "ProjectInvitation",
 } as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[keyof typeof NOTIFICATION_TYPES];
 

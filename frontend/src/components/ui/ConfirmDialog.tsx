@@ -53,6 +53,8 @@ export function ConfirmDialog({
       title={title}
       description={description}
       size="sm"
+      closeOnBackdropClick={!isLoading}
+      preventClose={isLoading}
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={isLoading}>

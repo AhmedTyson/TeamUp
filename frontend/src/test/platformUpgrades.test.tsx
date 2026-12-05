@@ -710,8 +710,7 @@ describe("20-Item Plan & Role Dashboards Suite", () => {
 
     const searchTrigger = screen.getByRole("button", { name: "Quick search command palette" });
     expect(searchTrigger).toBeInTheDocument();
-    expect(searchTrigger.textContent?.trim()).toBe("");
-    expect(screen.queryByText("Ctrl K")).not.toBeInTheDocument();
+    expect(within(searchTrigger).getByText("Ctrl K")).toBeInTheDocument();
 
     fireEvent.click(searchTrigger);
     expect(

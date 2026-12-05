@@ -68,7 +68,17 @@ export const API_ENDPOINTS = {
     recommendations: (id: number) => `${V1}/projects/${id}/recommendations`,
     myApplication: (id: number) => `${V1}/projects/${id}/applications/mine`,
     application: (id: number, appId: number) => `${V1}/projects/${id}/applications/${appId}`,
+    invitations: (id: number) => `${V1}/projects/${id}/invitations`,
+    invitationsBulk: (id: number) => `${V1}/projects/${id}/invitations/bulk`,
+    invitation: (id: number, invitationId: number) => `${V1}/projects/${id}/invitations/${invitationId}`,
     tasks: (id: number) => `${V1}/projects/${id}/tasks`,
+  },
+
+  invitations: {
+    mine: `${V1}/invitations/mine`,
+    myPendingCount: `${V1}/invitations/mine/pending-count`,
+    accept: (invitationId: number) => `${V1}/invitations/${invitationId}/accept`,
+    reject: (invitationId: number) => `${V1}/invitations/${invitationId}/reject`,
   },
 
   tasks: {

@@ -45,6 +45,7 @@
 
 /* 3-Layer Handshake ("Rosetta") Token Architecture */
 :root {
+  color-scheme: dark;
   --hs-obsidian: #14151c;
   --hs-obsidian-elevated: #1b1d26;
   --hs-lime: #d3fb52;

@@ -17,6 +17,11 @@ const ProjectsDiscoveryPage = lazy(() =>
 const ProjectCreatePage = lazy(() =>
   import("@/features/projects/ProjectCreatePage").then((m) => ({ default: m.ProjectCreatePage })),
 );
+const ProjectInvitationsPage = lazy(() =>
+  import("@/features/projects/ProjectInvitationsPage").then((m) => ({
+    default: m.ProjectInvitationsPage,
+  })),
+);
 const ProjectDetailPage = lazy(() =>
   import("@/features/projects/ProjectDetailPage").then((m) => ({ default: m.ProjectDetailPage })),
 );
@@ -36,6 +41,10 @@ export const projectRoutes: RouteObject[] = [
       {
         path: "projects/new",
         element: <ProjectCreatePage />,
+      },
+      {
+        path: "projects/invitations",
+        element: <ProjectInvitationsPage />,
       },
       {
         path: "projects/:id",

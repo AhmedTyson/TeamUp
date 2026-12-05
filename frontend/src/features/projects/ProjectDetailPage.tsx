@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Briefcase, Check, Clock, MailOpen, X } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
   APPLICATION_STATUSES,
   ApiClientError,
+  INVITATION_STATUSES,
   PROFICIENCY_LEVELS,
   PROJECT_STATUSES,
   PROJECT_TASK_STATUSES,
@@ -21,13 +23,45 @@ import {
   type RequiredSkillPayload,
   type TaskPriority,
 } from "@/api";
-import { Avatar, Button, ErrorBanner, Modal, Select, StatusPill } from "@/components/ui";
+import {
+  Avatar,
+  Button,
+  ConfirmDialog,
+  ErrorBanner,
+  Modal,
+  Select,
+  Skeleton,
+  SkeletonCard,
+  StatusPill,
+} from "@/components/ui";
 import { useAuth } from "@/features/auth";
+import { formatRelativeExpiry } from "@/lib/formatters";
+import { ProjectInvitationsTab } from "./components/ProjectInvitationsTab";
 import { ProjectRecommendedCandidatesTab } from "./components/ProjectRecommendedCandidatesTab";
+import {
+  useAcceptInvitationMutation,
+  useRejectInvitationMutation,
+} from "./hooks/useInvitationHooks";
 import { meetsRequiredProficiency, PROFICIENCY_LEVEL_LIST } from "@/lib/proficiencyLevels";
 import { invalidateGamification, queryKeys } from "@/lib/queryKeys";
 
-type WorkspaceTab = "overview" | "team" | "applications" | "candidates" | "board";
+type WorkspaceTab = "overview" | "team" | "applications" | "invitations" | "candidates" | "board";
+
+const VALID_TABS: readonly WorkspaceTab[] = [
+  "overview",
+  "team",
+  "applications",
+  "invitations",
+  "candidates",
+  "board",
+];
+
+type PendingConfirmAction =
+  | { kind: "deleteProject" }
+  | { kind: "removeMember"; studentId: number; name: string }
+  | { kind: "leaveTeam"; studentId: number }
+  | { kind: "deleteTask"; taskId: number; title: string }
+  | { kind: "declineInvitation"; invitationId: number };
 
 const BASE_TABS: readonly { value: WorkspaceTab; label: string }[] = [
   { value: "overview", label: "Overview & Skills" },
@@ -49,9 +83,23 @@ export function ProjectDetailPage() {
   const { id: idParam } = useParams();
   const projectId = Number(idParam);
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const { user } = useAuth();
-  const [tab, setTab] = useState<WorkspaceTab>("overview");
+  const rawTab = searchParams.get("tab") as WorkspaceTab | null;
+  const tab: WorkspaceTab = rawTab && VALID_TABS.includes(rawTab) ? rawTab : "overview";
+  const setTab = (next: WorkspaceTab) => {
+    const updated = new URLSearchParams(searchParams);
+    if (next === "overview") {
+      updated.delete("tab");
+    } else {
+      updated.set("tab", next);
+    }
+    setSearchParams(updated, { replace: true });
+  };
+  const [confirmAction, setConfirmAction] = useState<PendingConfirmAction | null>(null);
+  const acceptInvitation = useAcceptInvitationMutation();
+  const rejectInvitation = useRejectInvitationMutation();
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -271,6 +319,19 @@ export function ProjectDetailPage() {
   const myApplication = isCreator
     ? creatorApplications.find((application) => application.studentId === user?.studentId)
     : (workspace?.myApplication ?? undefined);
+  const myInvitation = workspace?.myInvitation ?? null;
+  const hasActivePendingInvitation = Boolean(
+    myInvitation &&
+      myInvitation.status === INVITATION_STATUSES.Pending &&
+      !myInvitation.isExpired,
+  );
+  const pendingInvitationCount = workspace?.pendingInvitationCount ?? 0;
+  const unreservedSeats = Math.max(
+    0,
+    (project?.maxTeamSize ?? 0) - (project?.teamSize ?? 0) - pendingInvitationCount,
+  );
+  const activeTab: WorkspaceTab =
+    !isCreator && (tab === "invitations" || tab === "candidates") ? "overview" : tab;
   const availableSkills = (workspace?.availableSkills ?? []).filter(
     (skill) => !(project?.requiredSkills ?? []).some((required) => required.skillId === skill.skillId),
   );
@@ -302,7 +363,16 @@ export function ProjectDetailPage() {
     return <p role="alert" className="text-sm text-red-300">Invalid project ID.</p>;
   }
   if (workspaceQuery.isLoading) {
-    return <p role="status" className="py-12 text-center text-sm text-white/60">Loading project…</p>;
+    return (
+      <div className="space-y-6" role="status" aria-label="Loading project workspace">
+        <Skeleton className="h-48 w-full rounded-3xl" />
+        <Skeleton className="h-11 w-full rounded-xl" />
+        <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
+          <SkeletonCard />
+          <SkeletonCard />
+        </div>
+      </div>
+    );
   }
   if (workspaceQuery.isError || !project) {
     return <ErrorBanner error={workspaceQuery.error} onRetry={() => void workspaceQuery.refetch()} />;
@@ -328,14 +398,20 @@ export function ProjectDetailPage() {
             </div>
             <h1 className="mt-3 text-3xl font-bold text-white">{project.title}</h1>
             <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-white/60">{project.description}</p>
-            <p className="mt-4 text-xs text-white/45">{project.teamSize} of {project.maxTeamSize} team members</p>
+            <p className="mt-4 text-xs text-white/45">
+              {project.teamSize} of {project.maxTeamSize} team members
+              {isCreator && pendingInvitationCount > 0 && (
+                <span className="ml-2 text-amber-300">
+                  · {pendingInvitationCount} reserved by pending{" "}
+                  {pendingInvitationCount === 1 ? "invite" : "invites"}
+                </span>
+              )}
+            </p>
           </div>
           {isCreator && (
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" onClick={() => setEditing((current) => !current)}>{editing ? "Cancel edit" : "Edit project"}</Button>
-              <Button variant="danger" onClick={() => {
-                if (window.confirm("Delete this project? This cannot be undone.")) deleteProject.mutate();
-              }} isLoading={deleteProject.isPending}>Delete</Button>
+              <Button variant="danger" onClick={() => setConfirmAction({ kind: "deleteProject" })} isLoading={deleteProject.isPending}>Delete</Button>
             </div>
           )}
         </div>
@@ -369,24 +445,39 @@ export function ProjectDetailPage() {
         {(isCreator
           ? [
               ...BASE_TABS.slice(0, 3),
+              {
+                value: "invitations" as const,
+                label: "Invitations",
+                badge: pendingInvitationCount > 0 ? pendingInvitationCount : undefined,
+              },
               { value: "candidates" as const, label: "Recommended candidates" },
               ...BASE_TABS.slice(3),
             ]
           : BASE_TABS
-        ).map((item) => (
-          <button
-            key={item.value}
-            type="button"
-            aria-current={tab === item.value ? "page" : undefined}
-            onClick={() => setTab(item.value)}
-            className={`shrink-0 border-b-2 px-4 py-3 text-sm font-medium ${tab === item.value ? "border-[#d3fb52] text-[#d3fb52]" : "border-transparent text-white/55 hover:text-white"}`}
-          >
-            {item.label}
-          </button>
-        ))}
+        ).map((item) => {
+          const badge = "badge" in item ? item.badge : undefined;
+          return (
+            <button
+              key={item.value}
+              type="button"
+              aria-current={activeTab === item.value ? "page" : undefined}
+              onClick={() => setTab(item.value)}
+              className={`inline-flex shrink-0 cursor-pointer items-center gap-2 border-b-2 px-4 py-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#d3fb52] ${activeTab === item.value ? "border-[#d3fb52] text-[#d3fb52]" : "border-transparent text-white/55 hover:text-white"}`}
+            >
+              <span>{item.label}</span>
+              {badge !== undefined && (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 font-mono text-[11px] font-bold tabular-nums ${activeTab === item.value ? "bg-[#d3fb52]/20 text-[#d3fb52]" : "bg-amber-400/20 text-amber-200"}`}
+                >
+                  {badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </nav>
 
-      {tab === "overview" && (
+      {activeTab === "overview" && (
         <section className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
           <div className="rounded-2xl border border-white/10 bg-[#1b1d26] p-5">
             <h2 className="text-lg font-semibold text-white">Required skills</h2>
@@ -539,6 +630,63 @@ export function ProjectDetailPage() {
             <h2 className="text-lg font-semibold text-white">Join the project</h2>
             {isMember ? (
               <p className="mt-3 text-sm text-white/60">You are on this team as <strong className="text-white">{currentMember?.role ?? "Member"}</strong>.</p>
+            ) : hasActivePendingInvitation && myInvitation ? (
+              <div className="mt-3 space-y-3 rounded-xl border border-[#d3fb52]/35 bg-[#d3fb52]/[0.07] p-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#d3fb52]">
+                    <MailOpen className="size-3.5" aria-hidden="true" />
+                    You&apos;re invited to join!
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#14151c] px-2 py-0.5 text-[11px] font-medium text-white/85">
+                    <Briefcase className="size-3 text-[#d3fb52]" aria-hidden="true" />
+                    {myInvitation.proposedRole || "Member"}
+                  </span>
+                </div>
+                {myInvitation.message && (
+                  <p className="text-xs italic leading-relaxed text-white/80">
+                    &ldquo;{myInvitation.message}&rdquo;
+                  </p>
+                )}
+                {formatRelativeExpiry(myInvitation.expiresAt, myInvitation.isExpired) && (
+                  <p className="inline-flex items-center gap-1 text-[11px] text-amber-200/90">
+                    <Clock className="size-3" aria-hidden="true" />
+                    {formatRelativeExpiry(myInvitation.expiresAt, myInvitation.isExpired)}
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    isLoading={acceptInvitation.isPending}
+                    disabled={rejectInvitation.isPending}
+                    leftIcon={<Check className="size-3.5" aria-hidden="true" />}
+                    onClick={() => acceptInvitation.mutate(myInvitation.invitationId)}
+                  >
+                    Accept &amp; join
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    isLoading={rejectInvitation.isPending}
+                    disabled={acceptInvitation.isPending}
+                    leftIcon={<X className="size-3.5" aria-hidden="true" />}
+                    onClick={() =>
+                      setConfirmAction({
+                        kind: "declineInvitation",
+                        invitationId: myInvitation.invitationId,
+                      })
+                    }
+                  >
+                    Decline
+                  </Button>
+                </div>
+                <Link
+                  to="/projects/invitations"
+                  className="inline-block text-xs font-semibold text-[#d3fb52] hover:underline"
+                >
+                  View all my invitations →
+                </Link>
+              </div>
             ) : project.status !== PROJECT_STATUSES.Recruiting ? (
               <p className="mt-3 text-sm text-white/55">This project is not currently recruiting.</p>
             ) : myApplication?.status === APPLICATION_STATUSES.Pending ? (
@@ -552,13 +700,18 @@ export function ProjectDetailPage() {
               <div className="mt-3 space-y-3">
                 <Button onClick={() => setApplicationModalOpen(true)} disabled={project.teamSize >= project.maxTeamSize}>Apply to join</Button>
                 {project.teamSize >= project.maxTeamSize && <p className="text-xs text-amber-200">This team has reached its capacity.</p>}
+                {project.teamSize < project.maxTeamSize && unreservedSeats === 0 && pendingInvitationCount > 0 && (
+                  <p className="text-xs text-amber-200/80">
+                    Remaining seats are currently reserved by pending invitations; applications are still queued for review.
+                  </p>
+                )}
               </div>
             )}
           </div>
         </section>
       )}
 
-      {tab === "team" && (
+      {activeTab === "team" && (
         <section className="space-y-4">
           <h2 className="text-xl font-semibold text-white">Team roster</h2>
           {project.members.map((member) => (
@@ -578,17 +731,31 @@ export function ProjectDetailPage() {
                     >
                       {[member.role, "Member", "Lead"].filter((item, index, list) => list.indexOf(item) === index).map((role) => <option key={role} value={role}>{role}</option>)}
                     </select>
-                    <Button size="sm" variant="danger" onClick={() => {
-                      if (window.confirm(`Remove ${member.firstName} ${member.lastName}? Their task assignments will be cleared.`)) {
-                        removeMember.mutate(member.studentId);
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      onClick={() =>
+                        setConfirmAction({
+                          kind: "removeMember",
+                          studentId: member.studentId,
+                          name: `${member.firstName} ${member.lastName}`,
+                        })
                       }
-                    }}>Remove</Button>
+                    >
+                      Remove
+                    </Button>
                   </>
                 )}
                 {!isCreator && member.studentId === user?.studentId && (
-                  <Button size="sm" variant="outline" onClick={() => {
-                    if (window.confirm("Leave this project? Your task assignments will be cleared.")) removeMember.mutate(member.studentId);
-                  }}>Leave team</Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      setConfirmAction({ kind: "leaveTeam", studentId: member.studentId })
+                    }
+                  >
+                    Leave team
+                  </Button>
                 )}
               </div>
             </article>
@@ -597,7 +764,7 @@ export function ProjectDetailPage() {
         </section>
       )}
 
-      {tab === "applications" && (
+      {activeTab === "applications" && (
         <section className="space-y-4">
           <div>
             <h2 className="text-xl font-semibold text-white">{isCreator ? "Applicant queue" : "Your application"}</h2>
@@ -631,17 +798,30 @@ export function ProjectDetailPage() {
         </section>
       )}
 
-      {tab === "candidates" && isCreator && (
-        <ProjectRecommendedCandidatesTab
+      {activeTab === "invitations" && isCreator && (
+        <ProjectInvitationsTab
           projectId={project.projectId}
+          projectTitle={project.title}
           projectStatus={project.status}
           teamSize={project.teamSize}
           maxTeamSize={project.maxTeamSize}
+          initialInvitations={workspace?.invitations}
+        />
+      )}
+
+      {activeTab === "candidates" && isCreator && (
+        <ProjectRecommendedCandidatesTab
+          projectId={project.projectId}
+          projectTitle={project.title}
+          projectStatus={project.status}
+          teamSize={project.teamSize}
+          maxTeamSize={project.maxTeamSize}
+          pendingInvitationCount={pendingInvitationCount}
           hasRequiredSkills={project.requiredSkills.length > 0}
         />
       )}
 
-      {tab === "board" && (
+      {activeTab === "board" && (
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div><h2 className="text-xl font-semibold text-white">Sprint board</h2><p className="mt-1 text-sm text-white/50">Move tasks through the sprint with the status menu.</p></div>
@@ -708,9 +888,20 @@ export function ProjectDetailPage() {
                                 />
                                 <div className="flex justify-between gap-2">
                                   <Button size="sm" variant="ghost" onClick={() => openEditTask(task)}>Edit</Button>
-                                  <Button size="sm" variant="ghost" className="text-red-300" onClick={() => {
-                                    if (window.confirm(`Delete "${task.title}"?`)) deleteTask.mutate(task.taskId);
-                                  }}>Delete</Button>
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className="text-red-300"
+                                    onClick={() =>
+                                      setConfirmAction({
+                                        kind: "deleteTask",
+                                        taskId: task.taskId,
+                                        title: task.title,
+                                      })
+                                    }
+                                  >
+                                    Delete
+                                  </Button>
                                 </div>
                               </>
                             )}
@@ -757,6 +948,64 @@ export function ProjectDetailPage() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(confirmAction)}
+        onClose={() => setConfirmAction(null)}
+        title={
+          confirmAction?.kind === "deleteProject"
+            ? "Delete project?"
+            : confirmAction?.kind === "removeMember"
+              ? `Remove ${confirmAction.name}?`
+              : confirmAction?.kind === "leaveTeam"
+                ? "Leave this project?"
+                : confirmAction?.kind === "deleteTask"
+                  ? "Delete sprint task?"
+                  : "Decline project invitation?"
+        }
+        description={
+          confirmAction?.kind === "deleteProject"
+            ? "This soft-deletes the project and cancels all pending invitations. Platform administrators can restore it from Archive if needed."
+            : confirmAction?.kind === "removeMember"
+              ? `Remove ${confirmAction.name} from the squad? Any sprint tasks assigned to them will be unassigned.`
+              : confirmAction?.kind === "leaveTeam"
+                ? "You will lose access to the sprint board and your assigned tasks will be cleared."
+                : confirmAction?.kind === "deleteTask"
+                  ? `Delete "${confirmAction.title}" from the sprint board?`
+                  : "Declining releases your reserved seat back to the project creator."
+        }
+        confirmLabel={
+          confirmAction?.kind === "deleteProject"
+            ? "Delete project"
+            : confirmAction?.kind === "removeMember"
+              ? "Remove member"
+              : confirmAction?.kind === "leaveTeam"
+                ? "Leave team"
+                : confirmAction?.kind === "deleteTask"
+                  ? "Delete task"
+                  : "Decline invitation"
+        }
+        variant="danger"
+        isLoading={
+          deleteProject.isPending ||
+          removeMember.isPending ||
+          deleteTask.isPending ||
+          rejectInvitation.isPending
+        }
+        onConfirm={async () => {
+          if (!confirmAction) return;
+          if (confirmAction.kind === "deleteProject") {
+            await deleteProject.mutateAsync();
+          } else if (confirmAction.kind === "removeMember" || confirmAction.kind === "leaveTeam") {
+            await removeMember.mutateAsync(confirmAction.studentId);
+          } else if (confirmAction.kind === "deleteTask") {
+            await deleteTask.mutateAsync(confirmAction.taskId);
+          } else if (confirmAction.kind === "declineInvitation") {
+            await rejectInvitation.mutateAsync(confirmAction.invitationId);
+          }
+          setConfirmAction(null);
+        }}
+      />
     </div>
   );
 }

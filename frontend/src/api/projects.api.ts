@@ -58,11 +58,14 @@ export interface CandidateRecommendationDto {
   missingSkills: string[];
   addedSkills: string[];
   filledGaps: string[];
+  hasPendingInvitation?: boolean;
+  pendingInvitationId?: number | null;
 }
 
 export interface CandidateRecommendationParams {
   maxResults?: number;
   minMatchPercentage?: number;
+  includeInvited?: boolean;
 }
 
 export interface ProjectDetailDto extends ProjectListItemDto {

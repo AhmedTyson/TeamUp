@@ -33,6 +33,29 @@ export function formatDateTime(iso: string | null | undefined): string {
   return `${month} ${day}, ${year} · ${hours}:${minutes}`;
 }
 
+export function formatRelativeExpiry(
+  expiresAt: string | null | undefined,
+  isExpired?: boolean,
+): string | null {
+  if (!expiresAt) {
+    return null;
+  }
+  const parsed = new Date(expiresAt);
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+  const diffMs = parsed.getTime() - Date.now();
+  if (isExpired || diffMs <= 0) {
+    return "Expired";
+  }
+  const diffHours = Math.ceil(diffMs / (1000 * 60 * 60));
+  if (diffHours < 24) {
+    return `Expires in ${diffHours}h`;
+  }
+  const diffDays = Math.ceil(diffHours / 24);
+  return `Expires in ${diffDays}d`;
+}
+
 export interface JsonDiffEntry {
   field: string;
   before: string;

@@ -9,6 +9,7 @@ import {
   GraduationCap,
   Loader2,
   Mail,
+  MailPlus,
   Trash2,
   User,
 } from "lucide-react";
@@ -27,6 +28,7 @@ import {
 } from "@/components/ui";
 import { useAuth } from "@/features/auth";
 import { StudentGamificationSummary } from "@/features/gamification/StudentGamificationSummary";
+import { InviteStudentModal } from "@/features/projects/components/InviteStudentModal";
 import { StudentSkillsPanel } from "@/features/skills/StudentSkillsPanel";
 import { isSafeHttpUrl } from "@/lib/urlValidation";
 import { queryKeys } from "@/lib/queryKeys";
@@ -38,6 +40,7 @@ export function StudentPublicProfilePage() {
   const queryClient = useQueryClient();
   const { user, isPlatformAdmin } = useAuth();
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
 
   const isMe = user?.studentId === studentId;
 
@@ -152,6 +155,17 @@ export function StudentPublicProfilePage() {
                 onClick={() => void navigate("/profile/me")}
               >
                 Edit My Portfolio
+              </Button>
+            )}
+
+            {user && !isMe && (
+              <Button
+                variant="primary"
+                size="md"
+                leftIcon={<MailPlus className="size-4" aria-hidden="true" />}
+                onClick={() => setIsInviteModalOpen(true)}
+              >
+                Invite to Project
               </Button>
             )}
 
@@ -274,6 +288,17 @@ export function StudentPublicProfilePage() {
           />
         </div>
       </div>
+
+      <InviteStudentModal
+        open={isInviteModalOpen}
+        onClose={() => setIsInviteModalOpen(false)}
+        targetStudent={{
+          studentId: student.studentId,
+          fullName,
+          subtitle: `${student.facultyName} · ${student.universityName} · Year ${student.academicYear}`,
+          photoUrl: profile?.photoUrl ?? null,
+        }}
+      />
 
       {/* Admin Delete Confirmation Modal */}
       <ConfirmDialog

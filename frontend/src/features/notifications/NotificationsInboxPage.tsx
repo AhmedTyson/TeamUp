@@ -12,10 +12,12 @@ import {
   CheckCircle2,
   ClipboardList,
   Loader2,
+  MailPlus,
   Trash2,
   UserCheck,
 } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import {
   notificationsApi,
@@ -36,6 +38,8 @@ function renderNotificationIcon(type: NotificationType) {
       return <Award className="size-4 text-[#eab308]" aria-hidden="true" />;
     case "EventReminder":
       return <Calendar className="size-4 text-[#10b981]" aria-hidden="true" />;
+    case "ProjectInvitation":
+      return <MailPlus className="size-4 text-[#d3fb52]" aria-hidden="true" />;
     default:
       return <Bell className="size-4 text-white/70" aria-hidden="true" />;
   }
@@ -51,6 +55,8 @@ function renderTypeBadge(type: NotificationType) {
       return <Badge variant="warning" size="sm">Badge</Badge>;
     case "EventReminder":
       return <Badge variant="success" size="sm">Event</Badge>;
+    case "ProjectInvitation":
+      return <Badge variant="accent" size="sm">Invitation</Badge>;
     default:
       return <Badge variant="default" size="sm">{type}</Badge>;
   }
@@ -219,7 +225,17 @@ export function NotificationsInboxPage() {
                     )}
                   </div>
                   <p className="text-xs text-[#9ca3af] leading-relaxed break-words">{item.message}</p>
-                  <p className="font-mono text-[11px] text-white/50 pt-0.5">{formatDateTime(item.createdAt)}</p>
+                  <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                    <p className="font-mono text-[11px] text-white/50">{formatDateTime(item.createdAt)}</p>
+                    {item.type === "ProjectInvitation" && (
+                      <Link
+                        to="/projects/invitations"
+                        className="text-[11px] font-semibold text-[#d3fb52] hover:underline"
+                      >
+                        Open invitations inbox →
+                      </Link>
+                    )}
+                  </div>
                 </div>
               </div>
 

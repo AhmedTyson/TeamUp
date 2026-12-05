@@ -12,6 +12,7 @@ import type {
   MyEventRegistration,
 } from "./events.api";
 import type { ScoreTransactionDto, StudentScoreDto } from "./gamification.api";
+import type { ProjectInvitationDto } from "./invitations.api";
 import type { NotificationDto } from "./notifications.api";
 import type {
   MembershipApplication,
@@ -53,6 +54,9 @@ export interface ProjectWorkspace {
   tasks: ProjectTaskDto[] | null;
   mySkills: StudentSkillDto[];
   availableSkills: SkillDto[] | null;
+  invitations?: ProjectInvitationDto[] | null;
+  myInvitation?: ProjectInvitationDto | null;
+  pendingInvitationCount?: number;
 }
 
 export interface OrganizationWorkspace {
@@ -71,6 +75,8 @@ export interface StudentDashboard {
   notifications: NotificationDto[];
   unreadNotificationsCount: number;
   recruitingProjects: PagedResult<ProjectListItemDto>;
+  pendingInvitationsCount?: number;
+  pendingInvitations?: ProjectInvitationDto[] | null;
 }
 
 export interface OrgAdminDashboard {

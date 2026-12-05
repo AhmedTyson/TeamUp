@@ -5,7 +5,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { AlertCircle, Filter, GraduationCap, Loader2, RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
-import { ApiClientError, studentsApi, universitiesApi } from "@/api";
+import { ApiClientError, studentsApi, universitiesApi, type StudentCardDto } from "@/api";
 import {
   Button,
   EmptyState,
@@ -14,6 +14,7 @@ import {
   SearchInput,
   Select,
 } from "@/components/ui";
+import { InviteStudentModal } from "@/features/projects/components/InviteStudentModal";
 import { queryKeys } from "@/lib/queryKeys";
 import { StudentCard } from "./StudentCard";
 
@@ -23,6 +24,7 @@ export function StudentDirectoryPage() {
   const [academicYear, setAcademicYear] = useState<number | undefined>(undefined);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const [inviteTarget, setInviteTarget] = useState<StudentCardDto | null>(null);
 
   // Load universities & faculties catalog for dropdown filter
   const catalogQuery = useQuery({
@@ -230,7 +232,11 @@ export function StudentDirectoryPage() {
         <div className="space-y-6">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {items.map((student) => (
-              <StudentCard key={student.studentId} student={student} />
+              <StudentCard
+                key={student.studentId}
+                student={student}
+                onInvite={(target) => setInviteTarget(target)}
+              />
             ))}
           </div>
 
@@ -249,6 +255,21 @@ export function StudentDirectoryPage() {
           />
         </div>
       )}
+
+      <InviteStudentModal
+        open={Boolean(inviteTarget)}
+        onClose={() => setInviteTarget(null)}
+        targetStudent={
+          inviteTarget
+            ? {
+                studentId: inviteTarget.studentId,
+                fullName: `${inviteTarget.firstName} ${inviteTarget.lastName}`,
+                subtitle: `${inviteTarget.facultyName} · ${inviteTarget.universityName} · Year ${inviteTarget.academicYear}`,
+                photoUrl: inviteTarget.photoUrl ?? null,
+              }
+            : null
+        }
+      />
     </div>
   );
 }

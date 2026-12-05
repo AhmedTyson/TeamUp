@@ -17,6 +17,13 @@ export function shouldRetryApiError(failureCount: number, error: unknown): boole
   return true;
 }
 
+/** Semantic cache freshness presets (catalog rarely changes, dashboards moderate, live indicators fresh). */
+export const QUERY_CACHE = {
+  CATALOG: { staleTime: 10 * 60_000, refetchOnWindowFocus: false as const },
+  DASHBOARD: { staleTime: 60_000, refetchOnWindowFocus: false as const },
+  LIVE: { staleTime: 15_000, refetchOnWindowFocus: true as const },
+} as const;
+
 export function createAppQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {

@@ -29,6 +29,7 @@ import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { Avatar } from "@/components/ui";
 import { useAuth } from "@/features/auth";
 import { usePublicPeopleShowcase } from "@/features/catalog/usePublicPeopleShowcase";
+import { useMyPendingInvitationCountQuery } from "@/features/projects/hooks/useInvitationHooks";
 import { cn } from "@/lib/cn";
 import { dispatchOpenCommandPalette } from "./CommandPalette";
 import { NotificationBell } from "./NotificationBell";
@@ -71,6 +72,7 @@ const NAV_OPTIONS: readonly NavOptionGroup[] = [
     subOptions: [
       { label: "Discover Feed", to: "/explore" },
       { label: "Explore Projects", to: "/projects" },
+      { label: "Project Invitations", to: "/projects/invitations" },
       { label: "Create a Project", to: "/projects/new" },
       { label: "Publish Required Skills", to: "/skills" },
       { label: "Search for Teammates", to: "/students" },
@@ -166,6 +168,7 @@ const MOBILE_NAV_MODULES: readonly MobileNavModuleGroup[] = [
     items: [
       { label: "Discover Feed", to: "/explore" },
       { label: "Explore Projects", to: "/projects" },
+      { label: "Project Invitations", to: "/projects/invitations" },
       { label: "Create a Project", to: "/projects/new" },
       { label: "Skills Catalog", to: "/skills" },
       { label: "Search Teammates", to: "/students" },
@@ -265,6 +268,8 @@ export function Navbar({ xpChipSlot, notificationSlot }: NavbarProps) {
   displayedMenuIdRef.current = displayedMenuId;
 
   const { students: showcaseStudents } = usePublicPeopleShowcase(6, Boolean(openMenuId));
+  const pendingInvitationsQuery = useMyPendingInvitationCountQuery(isAuthenticated);
+  const pendingInvitationsCount = isAuthenticated ? (pendingInvitationsQuery.data ?? 0) : 0;
   const featuredShowcaseStudent = showcaseStudents[1] ?? showcaseStudents[0] ?? null;
 
   const displayedOption = useMemo(() => {
@@ -503,7 +508,7 @@ export function Navbar({ xpChipSlot, notificationSlot }: NavbarProps) {
             aria-expanded={isMobileMenuOpen}
             aria-controls="mobile-navigation-drawer"
             className={cn(
-              "inline-flex min-h-[36px] min-w-[36px] shrink-0 cursor-pointer items-center justify-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d3fb52] sm:min-h-[40px] sm:min-w-[40px] lg:hidden",
+              "inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d3fb52] sm:min-h-[40px] sm:min-w-[40px] lg:hidden",
               isScrolled
                 ? "border-black/15 bg-black/5 text-[#14151c] hover:bg-black/10"
                 : "border-white/15 bg-[#1b1d26]/90 text-white/85 hover:border-[#d3fb52]/40 hover:text-white",
@@ -622,6 +627,14 @@ export function Navbar({ xpChipSlot, notificationSlot }: NavbarProps) {
                   )}
                 >
                   {option.label}
+                  {option.id === "team-formation" && pendingInvitationsCount > 0 && (
+                    <span
+                      aria-label={`${pendingInvitationsCount} pending invitations`}
+                      className="ml-1 inline-flex min-w-4 items-center justify-center rounded-full bg-[#d3fb52] px-1 text-[10px] font-bold leading-4 text-[#14151c] tabular-nums"
+                    >
+                      {pendingInvitationsCount > 9 ? "9+" : pendingInvitationsCount}
+                    </span>
+                  )}
                 </button>
               </div>
             );
@@ -779,7 +792,15 @@ export function Navbar({ xpChipSlot, notificationSlot }: NavbarProps) {
                               }}
                               className="group/sub flex w-full cursor-pointer items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-[14.5px] font-medium tracking-[-0.01em] text-[#14151c] transition-colors duration-150 hover:bg-[#eef5eb]"
                             >
-                              <span>{subItem.label}</span>
+                              <span className="inline-flex items-center gap-2">
+                                <span>{subItem.label}</span>
+                                {subItem.to === "/projects/invitations" &&
+                                  pendingInvitationsCount > 0 && (
+                                    <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[#14151c] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#d3fb52] tabular-nums">
+                                      {pendingInvitationsCount > 9 ? "9+" : pendingInvitationsCount}
+                                    </span>
+                                  )}
+                              </span>
                               <ArrowUpRight
                                 className="size-4 shrink-0 text-[#15733f] opacity-0 transition-all duration-150 group-hover/sub:translate-x-0.5 group-hover/sub:opacity-100"
                                 aria-hidden="true"
@@ -804,13 +825,23 @@ export function Navbar({ xpChipSlot, notificationSlot }: NavbarProps) {
             aria-label="Quick search command palette"
             title="Quick search (Ctrl+K)"
             className={cn(
-              "inline-flex min-h-[36px] min-w-[36px] shrink-0 cursor-pointer items-center justify-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d3fb52] sm:min-h-[40px] sm:min-w-[40px]",
+              "inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d3fb52] sm:min-h-[40px] sm:min-w-[40px] xl:px-2.5",
               isScrolled
                 ? "border-black/15 bg-black/5 text-[#14151c] hover:border-black/30 hover:bg-black/10"
                 : "border-white/15 bg-[#1b1d26]/90 text-white/85 hover:border-[#d3fb52]/40 hover:text-white",
             )}
           >
             <Search className="size-4 shrink-0" aria-hidden="true" />
+            <kbd
+              className={cn(
+                "hidden rounded border px-1 py-0.5 font-mono text-[10px] font-semibold leading-none xl:inline-block",
+                isScrolled
+                  ? "border-black/15 bg-black/5 text-[#14151c]/65"
+                  : "border-white/15 bg-white/5 text-white/60",
+              )}
+            >
+              Ctrl K
+            </kbd>
           </button>
 
           {isAuthenticated && user ? (
@@ -1043,7 +1074,15 @@ export function Navbar({ xpChipSlot, notificationSlot }: NavbarProps) {
                               )
                             }
                           >
-                            <span className="truncate">{item.label}</span>
+                            <span className="inline-flex min-w-0 items-center gap-1.5">
+                              <span className="truncate">{item.label}</span>
+                              {item.to === "/projects/invitations" &&
+                                pendingInvitationsCount > 0 && (
+                                  <span className="inline-flex min-w-4 shrink-0 items-center justify-center rounded-full bg-amber-400 px-1 font-mono text-[10px] font-bold text-[#14151c] tabular-nums">
+                                    {pendingInvitationsCount > 9 ? "9+" : pendingInvitationsCount}
+                                  </span>
+                                )}
+                            </span>
                             <ArrowUpRight className="size-3.5 shrink-0 opacity-65" aria-hidden="true" />
                           </NavLink>
                         ))}
@@ -1076,8 +1115,10 @@ export function Navbar({ xpChipSlot, notificationSlot }: NavbarProps) {
                   <div className="grid grid-cols-2 gap-1">
                     {[
                       { label: "Org Requests", to: "/admin/organization-requests" },
+                      { label: "Invitations", to: "/admin/invitations" },
                       { label: "Catalog", to: "/admin/catalog" },
                       { label: "Roles", to: "/admin/roles" },
+                      { label: "Gamification", to: "/admin/gamification" },
                       { label: "Archive", to: "/admin/restore" },
                       { label: "Audit Logs", to: "/admin/audit-logs" },
                       { label: "Comms & Reports", to: "/admin/communications" },

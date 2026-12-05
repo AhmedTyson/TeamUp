@@ -20,11 +20,14 @@ const STATUS_VARIANT_MAP: Record<string, BadgeVariant> = {
   Completed: "success",
   Archived: "default",
 
-  // ApplicationStatus
+  // ApplicationStatus & InvitationStatus
   Pending: "warning",
   Accepted: "success",
   Rejected: "danger",
   Withdrawn: "default",
+  Invited: "info",
+  Expired: "default",
+  ProjectInvitation: "accent",
 
   // ProjectTaskStatus
   Todo: "default",
@@ -79,6 +82,7 @@ const STATUS_LABEL_MAP: Record<string, string> = {
   AttendanceRevocation: "Attendance Revoked",
   PlatformAdmin: "Platform Admin",
   OrgAdmin: "Org Admin",
+  ProjectInvitation: "Invitation",
 };
 
 const PILL_STYLES: Record<BadgeVariant, { container: string; dot: string }> = {

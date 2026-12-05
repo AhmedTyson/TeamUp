@@ -11,6 +11,7 @@ import {
   CalendarDays,
   FolderKanban,
   MailCheck,
+  MailOpen,
   Plus,
   QrCode,
   Send,
@@ -34,11 +35,17 @@ import {
   StatusPill,
 } from "@/components/ui";
 import { useAuth } from "@/features/auth";
+import {
+  useAcceptInvitationMutation,
+  useRejectInvitationMutation,
+} from "@/features/projects/hooks/useInvitationHooks";
+import { formatRelativeExpiry } from "@/lib/formatters";
 import { queryKeys } from "@/lib/queryKeys";
 import { DashboardRoleSwitcher } from "../components/DashboardRoleSwitcher";
 
 const QUICK_WORKSPACE_LINKS = [
   { label: "Explore Projects", to: "/projects", hint: "Browse & join squads", icon: FolderKanban },
+  { label: "Project Invitations", to: "/projects/invitations", hint: "Squad proposals", icon: MailOpen },
   { label: "Create Project", to: "/projects/new", hint: "Recruit teammates", icon: Plus },
   { label: "Skills Catalog", to: "/skills", hint: "Tag expertise", icon: Sparkles },
   { label: "Student Directory", to: "/students", hint: "Find peers", icon: UserCheck },
@@ -77,6 +84,12 @@ export function StudentDashboardPage() {
       const data = await workspacesApi.studentDashboard(signal);
       queryClient.setQueryData(queryKeys.gamification.score(studentId), data.score);
       queryClient.setQueryData(queryKeys.notifications.unreadCount, data.unreadNotificationsCount);
+      if (data.pendingInvitationsCount !== undefined) {
+        queryClient.setQueryData(
+          queryKeys.invitations.myPendingCount,
+          data.pendingInvitationsCount,
+        );
+      }
       return data;
     },
     enabled: studentId > 0,
@@ -87,7 +100,11 @@ export function StudentDashboardPage() {
   const applications = dashboard?.myApplications ?? [];
   const notifications = dashboard?.notifications ?? [];
   const unreadNotificationsCount = dashboard?.unreadNotificationsCount ?? 0;
+  const pendingInvitationsCount = dashboard?.pendingInvitationsCount ?? 0;
+  const pendingInvitations = dashboard?.pendingInvitations ?? [];
   const openProjects = dashboard?.recruitingProjects.items ?? [];
+  const acceptInvitationMutation = useAcceptInvitationMutation();
+  const rejectInvitationMutation = useRejectInvitationMutation();
 
   const affiliationText = user?.universityName
     ? `${user.universityName}${user.facultyName ? ` · ${user.facultyName}` : ""}`
@@ -172,17 +189,33 @@ export function StudentDashboardPage() {
           </div>
         </div>
 
-        {/* Live 4-Card Summary Strip */}
-        <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {/* Live 5-Card Summary Strip */}
+        <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           <Link
             to="/gamification"
             className="min-w-0 rounded-2xl border border-white/10 bg-[#14151c]/85 p-4 transition-colors hover:border-[#d3fb52]/40"
           >
             <p className="text-xs font-medium text-[#9ca3af]">Level &amp; Verified XP</p>
-            <p className="mt-1.5 break-words font-mono text-lg font-bold text-[#d3fb52] sm:text-2xl">
+            <p className="mt-1.5 break-words font-mono text-lg font-bold text-[#d3fb52] sm:text-xl">
               {dashboardQuery.isLoading
                 ? "…"
                 : `Lvl ${dashboard?.score.level ?? 1} · ${dashboard?.score.totalPoints ?? 0} XP`}
+            </p>
+          </Link>
+
+          <Link
+            to="/projects/invitations"
+            className={`min-w-0 rounded-2xl border bg-[#14151c]/85 p-4 transition-colors hover:border-[#d3fb52]/40 ${
+              pendingInvitationsCount > 0 ? "border-[#d3fb52]/40" : "border-white/10"
+            }`}
+          >
+            <p className="text-xs font-medium text-[#9ca3af]">Pending Invites</p>
+            <p
+              className={`mt-1.5 font-mono text-lg font-bold sm:text-2xl ${
+                pendingInvitationsCount > 0 ? "text-amber-300" : "text-white"
+              }`}
+            >
+              {dashboardQuery.isLoading ? "…" : pendingInvitationsCount}
             </p>
           </Link>
 
@@ -208,7 +241,7 @@ export function StudentDashboardPage() {
 
           <Link
             to="/notifications"
-            className="min-w-0 rounded-2xl border border-white/10 bg-[#14151c]/85 p-4 transition-colors hover:border-[#d3fb52]/40"
+            className="col-span-2 min-w-0 rounded-2xl border border-white/10 bg-[#14151c]/85 p-4 transition-colors hover:border-[#d3fb52]/40 sm:col-span-1"
           >
             <p className="text-xs font-medium text-[#9ca3af]">Unread Alerts</p>
             <p className="mt-1.5 font-mono text-lg font-bold text-sky-300 sm:text-2xl">
@@ -217,6 +250,97 @@ export function StudentDashboardPage() {
           </Link>
         </div>
       </section>
+
+      {/* Pending Project Invitations Highlight Strip */}
+      {pendingInvitations.length > 0 && (
+        <Card className="space-y-4 border-[#d3fb52]/30 bg-[radial-gradient(ellipse_at_0%_0%,rgba(211,251,82,0.09),transparent_55%),#1b1d26] p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="flex size-9 items-center justify-center rounded-xl bg-[#d3fb52]/15 text-[#d3fb52]">
+                <MailOpen className="size-4" aria-hidden="true" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-white">
+                  Incoming Project Invitations ({pendingInvitationsCount})
+                </h2>
+                <p className="text-xs text-[#9ca3af]">
+                  Respond quickly — these squad leads reserved a seat for you.
+                </p>
+              </div>
+            </div>
+            <Link
+              to="/projects/invitations"
+              className="text-xs font-semibold text-[#d3fb52] no-underline transition-colors hover:text-[#e6ff8a]"
+            >
+              Open invitations inbox →
+            </Link>
+          </div>
+          <div className="grid gap-3 md:grid-cols-2">
+            {pendingInvitations.slice(0, 4).map((inv) => {
+              const expiry = formatRelativeExpiry(inv.expiresAt, inv.isExpired);
+              return (
+                <div
+                  key={inv.invitationId}
+                  className="flex flex-col justify-between gap-3 rounded-2xl border border-white/10 bg-[#14151c] p-4"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <Link
+                        to={`/projects/${inv.projectId}`}
+                        className="truncate text-sm font-semibold text-white hover:text-[#d3fb52]"
+                      >
+                        {inv.projectTitle}
+                      </Link>
+                      <Badge variant="accent" size="sm">
+                        {inv.proposedRole || "Member"}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-[#9ca3af]">
+                      Invited by {inv.senderName} · {inv.currentMemberCount}/{inv.maxTeamSize} seats
+                      {expiry ? ` · ${expiry}` : ""}
+                    </p>
+                    {inv.message && (
+                      <p className="line-clamp-2 pt-1 text-xs italic text-white/75">
+                        &ldquo;{inv.message}&rdquo;
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      isLoading={
+                        rejectInvitationMutation.isPending &&
+                        rejectInvitationMutation.variables === inv.invitationId
+                      }
+                      disabled={
+                        acceptInvitationMutation.isPending || rejectInvitationMutation.isPending
+                      }
+                      onClick={() => rejectInvitationMutation.mutate(inv.invitationId)}
+                    >
+                      Decline
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      isLoading={
+                        acceptInvitationMutation.isPending &&
+                        acceptInvitationMutation.variables === inv.invitationId
+                      }
+                      disabled={
+                        acceptInvitationMutation.isPending || rejectInvitationMutation.isPending
+                      }
+                      onClick={() => acceptInvitationMutation.mutate(inv.invitationId)}
+                    >
+                      Accept
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
 
       {/* Main Two-Column Activity Workspace */}
       <div className="grid gap-6 lg:grid-cols-2">

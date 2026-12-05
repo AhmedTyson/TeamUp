@@ -100,7 +100,7 @@ export function Tabs({
               type="button"
               disabled={item.disabled}
               aria-selected={isSelected}
-              aria-controls={`${baseId}-panel-${item.id}`}
+              aria-controls={isSelected ? `${baseId}-panel-${item.id}` : undefined}
               tabIndex={isSelected ? 0 : -1}
               onClick={() => selectTab(item.id)}
               onKeyDown={(e) => handleKeyDown(e, index)}

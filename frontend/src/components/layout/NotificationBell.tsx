@@ -3,7 +3,7 @@
  * @purpose Global Navbar NotificationBell dropdown with 60s background polling, unread badge, quick mark-read, and mark-all-read support.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, Check, CheckCheck, ExternalLink } from "lucide-react";
+import { Bell, Check, CheckCheck, ExternalLink, MailPlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { toast } from "sonner";
@@ -173,9 +173,23 @@ export function NotificationBell({ isScrolled = false, onOpenChange }: Notificat
                     item.isRead ? "bg-transparent" : "bg-[#d3fb52]/[0.05]",
                   )}
                 >
-                  <div className="space-y-1">
-                    <p className="font-semibold text-white">{item.title}</p>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-1.5">
+                      {item.type === "ProjectInvitation" && (
+                        <MailPlus className="size-3.5 shrink-0 text-[#d3fb52]" aria-hidden="true" />
+                      )}
+                      <p className="truncate font-semibold text-white">{item.title}</p>
+                    </div>
                     <p className="text-[#9ca3af]">{item.message}</p>
+                    {item.type === "ProjectInvitation" && (
+                      <Link
+                        to="/projects/invitations"
+                        onClick={() => setIsOpen(false)}
+                        className="inline-flex items-center gap-1 pt-0.5 text-[11px] font-semibold text-[#d3fb52] hover:underline"
+                      >
+                        Review invitations →
+                      </Link>
+                    )}
                   </div>
 
                   {!item.isRead && (

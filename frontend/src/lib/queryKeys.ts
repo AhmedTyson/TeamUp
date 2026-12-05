@@ -69,6 +69,10 @@ export const queryKeys = {
     requiredSkills: (id: number) => ["projects", id, "required-skills"] as const,
     members: (id: number) => ["projects", id, "members"] as const,
     applications: (id: number) => ["projects", id, "applications"] as const,
+    invitations: (id: number, status?: string) =>
+      status
+        ? (["projects", id, "invitations", { status }] as const)
+        : (["projects", id, "invitations"] as const),
     recommendations: (id: number, params?: QueryParams) =>
       params
         ? (["projects", id, "recommendations", params] as const)
@@ -126,6 +130,13 @@ export const queryKeys = {
     all: ["badges"] as const,
     catalog: ["badges", "catalog"] as const,
     student: (studentId: number) => ["badges", "student", studentId] as const,
+  },
+
+  invitations: {
+    all: ["invitations"] as const,
+    mine: (status?: string) =>
+      status ? (["invitations", "mine", { status }] as const) : (["invitations", "mine"] as const),
+    myPendingCount: ["invitations", "mine", "pending-count"] as const,
   },
 
   notifications: {

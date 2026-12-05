@@ -220,6 +220,22 @@ export function CommandPalette() {
               icon: "admin" as const,
             },
             {
+              id: "route-admin-invitations",
+              section: "Platform Admin",
+              label: "Admin · Project Invitations",
+              subtitle: "/admin/invitations",
+              to: "/admin/invitations",
+              icon: "admin" as const,
+            },
+            {
+              id: "route-admin-gamification",
+              section: "Platform Admin",
+              label: "Admin · Badges & XP Governance",
+              subtitle: "/admin/gamification",
+              to: "/admin/gamification",
+              icon: "admin" as const,
+            },
+            {
               id: "route-admin-catalog",
               section: "Platform Admin",
               label: "Admin · Academic Catalog",
@@ -301,6 +317,18 @@ export function CommandPalette() {
         to: "/projects",
         icon: "project",
       },
+      ...(isAuthenticated
+        ? [
+            {
+              id: "route-project-invitations",
+              section: "Quick Navigation",
+              label: "Project Invitations Inbox",
+              subtitle: "/projects/invitations",
+              to: "/projects/invitations",
+              icon: "project" as const,
+            },
+          ]
+        : []),
       {
         id: "route-project-new",
         section: "Quick Navigation",
