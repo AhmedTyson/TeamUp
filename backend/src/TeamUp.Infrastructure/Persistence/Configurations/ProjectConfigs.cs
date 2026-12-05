@@ -96,6 +96,27 @@ public sealed class ProjectApplicationConfig : IEntityTypeConfiguration<ProjectA
     }
 }
 
+public sealed class ProjectInvitationConfig : IEntityTypeConfiguration<ProjectInvitation>
+{
+    public void Configure(EntityTypeBuilder<ProjectInvitation> builder)
+    {
+        builder.HasKey(x => x.InvitationId);
+        builder.Property(x => x.ProposedRole).HasMaxLength(60).IsRequired().HasDefaultValue("Member");
+        builder.Property(x => x.Message).HasMaxLength(500);
+        builder.Property(x => x.CreatedAt).HasDefaultValueSql("SYSUTCDATETIME()");
+        builder.Property(x => x.ExpiresAt);
+        builder.Property(x => x.Status).HasDefaultValue(InvitationStatus.Pending);
+        builder.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId);
+        builder.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId);
+        builder.HasOne(x => x.Sender).WithMany().HasForeignKey(x => x.SenderId);
+        // Prevent duplicate active (Pending) invitations for the same project and student, including under concurrency.
+        builder.HasIndex(x => new { x.ProjectId, x.StudentId }).IsUnique()
+            .HasFilter("[DeletedAt] IS NULL AND [Status] = 'Pending'");
+        builder.HasIndex(x => new { x.StudentId, x.Status, x.CreatedAt, x.InvitationId });
+        builder.HasIndex(x => new { x.ProjectId, x.Status, x.CreatedAt, x.InvitationId });
+    }
+}
+
 public sealed class ProjectTaskConfig : IEntityTypeConfiguration<ProjectTask>
 {
     public void Configure(EntityTypeBuilder<ProjectTask> builder)

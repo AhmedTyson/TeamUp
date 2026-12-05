@@ -34,7 +34,9 @@ public sealed record CandidateRecommendationDto(
     IReadOnlyList<string> MatchedSkills,
     IReadOnlyList<string> MissingSkills,
     IReadOnlyList<string> AddedSkills,
-    IReadOnlyList<string> FilledGaps);
+    IReadOnlyList<string> FilledGaps,
+    bool HasPendingInvitation = false,
+    int? PendingInvitationId = null);
 
 public interface IProjectRecommendationService
 {
@@ -62,5 +64,6 @@ public interface IProjectRecommendationService
         int projectId,
         int maxResults = 10,
         int minMatchPercentage = 1,
+        bool includeInvited = true,
         CancellationToken ct = default);
 }

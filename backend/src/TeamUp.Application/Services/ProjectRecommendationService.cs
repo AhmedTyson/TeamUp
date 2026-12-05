@@ -14,9 +14,11 @@ namespace TeamUp.Application.Services;
 
 public sealed class ProjectRecommendationService(
     IAppDbContext db,
-    IOptions<RecommendationOptions>? recommendationOptions = null) : IProjectRecommendationService
+    IOptions<RecommendationOptions>? recommendationOptions = null,
+    TimeProvider? timeProvider = null) : IProjectRecommendationService
 {
     private readonly RecommendationOptions _options = recommendationOptions?.Value ?? new RecommendationOptions();
+    private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     #region Single-Student Recommendations
 
     public async Task<IReadOnlyList<ProjectMatchRecommendationDto>> GetRecommendedProjectsForStudentAsync(
@@ -44,6 +46,7 @@ public sealed class ProjectRecommendationService(
             .Select(si => si.Interest)
             .ToListAsync(ct);
 
+        var now = _time.GetUtcNow().UtcDateTime;
         var candidates = await db.Projects
             .AsNoTracking()
             .Where(p => p.Status == ProjectStatus.Recruiting
@@ -53,7 +56,12 @@ public sealed class ProjectRecommendationService(
                 && !db.ProjectApplications.Any(a =>
                     a.ProjectId == p.ProjectId
                     && a.StudentId == studentId
-                    && (a.Status == ApplicationStatus.Pending || a.Status == ApplicationStatus.Accepted)))
+                    && (a.Status == ApplicationStatus.Pending || a.Status == ApplicationStatus.Accepted))
+                && !db.ProjectInvitations.Any(i =>
+                    i.ProjectId == p.ProjectId
+                    && i.StudentId == studentId
+                    && i.Status == InvitationStatus.Pending
+                    && (i.ExpiresAt == null || i.ExpiresAt > now)))
             .Select(p => new
             {
                 p.ProjectId,
@@ -159,6 +167,7 @@ public sealed class ProjectRecommendationService(
 
         var poolIds = pool.Select(p => p.ProjectId).ToArray();
 
+        var now = _time.GetUtcNow().UtcDateTime;
         var busyApplicantIds = (await db.ProjectApplications
                 .AsNoTracking()
                 .Where(a => poolIds.Contains(a.ProjectId)
@@ -167,7 +176,18 @@ public sealed class ProjectRecommendationService(
                 .Select(a => new { a.ProjectId, a.StudentId })
                 .ToListAsync(ct))
             .GroupBy(x => x.ProjectId)
-            .ToDictionary(g => g.Key, g => (IReadOnlyList<int>)g.Select(x => x.StudentId).ToList());
+            .ToDictionary(g => g.Key, g => g.Select(x => x.StudentId).ToHashSet());
+
+        var pendingInvitedIds = (await db.ProjectInvitations
+                .AsNoTracking()
+                .Where(i => poolIds.Contains(i.ProjectId)
+                    && studentIds.Contains(i.StudentId)
+                    && i.Status == InvitationStatus.Pending
+                    && (i.ExpiresAt == null || i.ExpiresAt > now))
+                .Select(i => new { i.ProjectId, i.StudentId })
+                .ToListAsync(ct))
+            .GroupBy(x => x.ProjectId)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.StudentId).ToHashSet());
 
         var skillsByProject = (await db.ProjectRequiredSkills
                 .AsNoTracking()
@@ -200,7 +220,8 @@ public sealed class ProjectRecommendationService(
                     project.CreatorId != studentId
                     && !project.MemberIds.Contains(studentId)
                     && project.MemberIds.Count < project.MaxTeamSize
-                    && !(busyApplicantIds.TryGetValue(project.ProjectId, out var applicants) && applicants.Contains(studentId)))
+                    && !(busyApplicantIds.TryGetValue(project.ProjectId, out var applicants) && applicants.Contains(studentId))
+                    && !(pendingInvitedIds.TryGetValue(project.ProjectId, out var invited) && invited.Contains(studentId)))
                 .Select(project => new ProjectCandidateProjection(
                     project.ProjectId, project.Title, project.Description, project.MaxTeamSize, project.MemberIds.Count,
                     project.CreatedAt, project.CreatorName, project.UniversityName, project.FacultyCode));
@@ -385,6 +406,7 @@ public sealed class ProjectRecommendationService(
         int projectId,
         int maxResults = 10,
         int minMatchPercentage = 1,
+        bool includeInvited = true,
         CancellationToken ct = default)
     {
         var configuredMax = _options.MaxCandidateResults is >= 1 and <= 100 ? _options.MaxCandidateResults : 20;
@@ -450,7 +472,23 @@ public sealed class ProjectRecommendationService(
             .Select(a => a.StudentId)
             .ToListAsync(ct);
 
+        var now = _time.GetUtcNow().UtcDateTime;
+        var pendingInvitesByStudent = (await db.ProjectInvitations
+            .AsNoTracking()
+            .Where(i => i.ProjectId == projectId
+                && i.Status == InvitationStatus.Pending
+                && (i.ExpiresAt == null || i.ExpiresAt > now))
+            .Select(i => new { i.StudentId, i.InvitationId })
+            .ToListAsync(ct))
+            .GroupBy(x => x.StudentId)
+            .ToDictionary(g => g.Key, g => g.First().InvitationId);
+
         var excludedIds = existingTeamIds.Concat(busyApplicantIds).ToHashSet();
+        if (!includeInvited)
+        {
+            foreach (var invitedStudentId in pendingInvitesByStudent.Keys)
+                excludedIds.Add(invitedStudentId);
+        }
 
         // Pre-filter in SQL to students possessing at least one skill required by the project.
         var candidates = await db.Students
@@ -503,6 +541,7 @@ public sealed class ProjectRecommendationService(
             var universityName = candidate.UniversityName
                 ?? (string.IsNullOrWhiteSpace(candidate.City) ? "Egypt Open Community" : $"{candidate.City.Trim()} Community");
 
+            var hasPendingInvite = pendingInvitesByStudent.TryGetValue(candidate.StudentId, out var pendingInviteId);
             ranked.Add(new CandidateRecommendationDto(
                 candidate.StudentId,
                 candidate.FirstName,
@@ -519,7 +558,9 @@ public sealed class ProjectRecommendationService(
                 compatibility.MatchedSkills,
                 compatibility.MissingSkills,
                 compatibility.AddedSkills,
-                compatibility.FilledGaps));
+                compatibility.FilledGaps,
+                hasPendingInvite,
+                hasPendingInvite ? pendingInviteId : null));
         }
 
         return ranked

@@ -255,6 +255,82 @@ public sealed class PersistenceHardeningTests
     }
 
     [Fact]
+    public async Task SqliteDevSchemaPatcher_UpgradesLegacyNotificationCheckAndProjectInvitationColumns()
+    {
+        using var conn = new SqliteConnection("DataSource=:memory:");
+        await conn.OpenAsync();
+
+        await using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = """
+                CREATE TABLE "University" ("UniversityId" INTEGER PRIMARY KEY AUTOINCREMENT, "Name" TEXT NOT NULL, "City" TEXT NOT NULL, "Country" TEXT NOT NULL, "Website" TEXT NULL, "DeletedAt" TEXT NULL);
+                CREATE TABLE "Faculty" ("FacultyId" INTEGER PRIMARY KEY AUTOINCREMENT, "Name" TEXT NOT NULL, "Code" TEXT NOT NULL, "UniversityId" INTEGER NOT NULL, "DeletedAt" TEXT NULL);
+                CREATE TABLE "Student" ("StudentId" INTEGER PRIMARY KEY AUTOINCREMENT, "Email" TEXT NOT NULL, "PasswordHash" TEXT NOT NULL, "FirstName" TEXT NOT NULL, "LastName" TEXT NOT NULL, "AcademicYear" INTEGER NOT NULL, "Role" TEXT NOT NULL DEFAULT 'Student', "SecurityStamp" TEXT NOT NULL, "ShowEmailInDirectory" INTEGER NOT NULL DEFAULT 0, "FacultyId" INTEGER NULL, "RefreshToken" TEXT NULL, "RefreshTokenExpiresAt" TEXT NULL, "PasswordResetToken" TEXT NULL, "PasswordResetTokenExpiresAt" TEXT NULL, "DeletedAt" TEXT NULL);
+                CREATE TABLE "Project" ("ProjectId" INTEGER PRIMARY KEY AUTOINCREMENT, "Title" TEXT NOT NULL, "Description" TEXT NOT NULL, "Status" TEXT NOT NULL, "MaxTeamSize" INTEGER NOT NULL, "CreatorId" INTEGER NOT NULL, "RowVersion" BLOB NOT NULL, "DeletedAt" TEXT NULL, "CreatedAt" TEXT NOT NULL);
+                CREATE TABLE "ScoreTransaction" ("TransactionId" INTEGER NOT NULL CONSTRAINT "PK_ScoreTransaction" PRIMARY KEY AUTOINCREMENT, "StudentId" INTEGER NOT NULL, "Points" INTEGER NOT NULL, "Reason" TEXT NOT NULL, "SourceType" TEXT NOT NULL, "SourceReferenceId" INTEGER NULL, "CreatedAt" TEXT NOT NULL);
+                CREATE TABLE "Notification" (
+                    "NotificationId" INTEGER NOT NULL CONSTRAINT "PK_Notification" PRIMARY KEY AUTOINCREMENT,
+                    "StudentId" INTEGER NOT NULL,
+                    "Title" TEXT NOT NULL,
+                    "Message" TEXT NOT NULL,
+                    "Type" TEXT NOT NULL,
+                    "IsRead" INTEGER NOT NULL DEFAULT 0,
+                    "CreatedAt" TEXT NOT NULL,
+                    "DeletedAt" TEXT NULL,
+                    CONSTRAINT "CK_Notification_Type" CHECK ([Type] IN ('ApplicationStatus', 'TaskAssigned', 'BadgeEarned', 'EventReminder')),
+                    CONSTRAINT "FK_Notification_Student_StudentId" FOREIGN KEY ("StudentId") REFERENCES "Student" ("StudentId") ON DELETE RESTRICT
+                );
+                CREATE TABLE "ProjectInvitation" (
+                    "InvitationId" INTEGER PRIMARY KEY AUTOINCREMENT,
+                    "ProjectId" INTEGER NOT NULL,
+                    "StudentId" INTEGER NOT NULL,
+                    "SenderId" INTEGER NOT NULL,
+                    "Message" TEXT NULL,
+                    "Status" TEXT NOT NULL DEFAULT 'Pending',
+                    "CreatedAt" TEXT NOT NULL,
+                    "RespondedAt" TEXT NULL,
+                    "DeletedAt" TEXT NULL
+                );
+                INSERT INTO "University" ("Name", "City", "Country") VALUES ('Cairo U', 'Giza', 'Egypt');
+                INSERT INTO "Faculty" ("Name", "Code", "UniversityId") VALUES ('FCAI', 'FCAI', 1);
+                INSERT INTO "Student" ("Email", "PasswordHash", "FirstName", "LastName", "AcademicYear", "SecurityStamp", "FacultyId") VALUES ('a@cu.edu.eg', 'h', 'A', 'One', 3, '11111111-1111-1111-1111-111111111113', 1);
+                INSERT INTO "Student" ("Email", "PasswordHash", "FirstName", "LastName", "AcademicYear", "SecurityStamp", "FacultyId") VALUES ('b@cu.edu.eg', 'h', 'B', 'Two', 3, '11111111-1111-1111-1111-111111111114', 1);
+                INSERT INTO "Project" ("Title", "Description", "Status", "MaxTeamSize", "CreatorId", "RowVersion", "CreatedAt") VALUES ('Legacy Inv', 'Desc', 'Recruiting', 4, 1, X'01', '2026-01-01T00:00:00Z');
+                INSERT INTO "Notification" ("StudentId", "Title", "Message", "Type", "IsRead", "CreatedAt") VALUES (1, 'Old', 'Old msg', 'TaskAssigned', 0, '2026-01-01T00:00:00Z');
+                """;
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(conn).Options;
+        await using var db = new AppDbContext(options);
+
+        await SqliteDevSchemaPatcher.PatchAsync(db);
+        await SqliteDevSchemaPatcher.PatchAsync(db);
+
+        db.Notifications.Add(new Notification
+        {
+            StudentId = 2,
+            Title = "New Project Invitation",
+            Message = "Join squad",
+            Type = NotificationType.ProjectInvitation,
+        });
+        db.ProjectInvitations.Add(new ProjectInvitation
+        {
+            ProjectId = 1,
+            StudentId = 2,
+            SenderId = 1,
+            ProposedRole = "ML Engineer",
+            ExpiresAt = DateTime.UtcNow.AddDays(14),
+        });
+        await db.SaveChangesAsync();
+
+        Assert.Equal(2, await db.Notifications.CountAsync());
+        var inv = await db.ProjectInvitations.SingleAsync();
+        Assert.Equal("ML Engineer", inv.ProposedRole);
+        Assert.NotNull(inv.ExpiresAt);
+    }
+
+    [Fact]
     public async Task ExecuteInTransactionAsync_DefersDomainEventsUntilAfterCommit()
     {
         using var conn = new SqliteConnection("DataSource=:memory:");

@@ -19,6 +19,9 @@ public enum ProjectStatus { Recruiting, InProgress, Completed, Archived }
 
 public enum ApplicationStatus { Pending, Accepted, Rejected, Withdrawn }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum InvitationStatus { Pending, Accepted, Rejected, Cancelled }
+
 public enum ProjectTaskStatus { Todo, InProgress, InReview, Done }
 
 public enum TaskPriority { Low, Medium, High, Urgent }
@@ -33,7 +36,8 @@ public enum ScoreSourceType { EventAttendance, TaskCompleted, ProjectDelivered, 
 
 public enum BadgeCriteriaType { PointsThreshold, EventCount, TaskCount }
 
-public enum NotificationType { ApplicationStatus, TaskAssigned, BadgeEarned, EventReminder }
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum NotificationType { ApplicationStatus, TaskAssigned, BadgeEarned, EventReminder, ProjectInvitation }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum AffiliationType { UniversityStudent, IndependentLearner, FreshGraduate, HighSchoolTech }

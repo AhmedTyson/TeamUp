@@ -71,6 +71,7 @@ public static class DependencyInjection
         services.AddScoped<IProjectSkillService>(sp => sp.GetRequiredService<ProjectService>());
         services.AddScoped<IProjectMemberService>(sp => sp.GetRequiredService<ProjectService>());
         services.AddScoped<IProjectTaskService>(sp => sp.GetRequiredService<ProjectService>());
+        services.AddScoped<IProjectInvitationService, ProjectInvitationService>();
         services.AddScoped<IProjectRecommendationService, ProjectRecommendationService>();
         services.AddScoped<ISkillService, SkillService>();
 
@@ -98,6 +99,10 @@ public static class DependencyInjection
         services.AddScoped<IDomainEventHandler<ProjectCompletedDomainEvent>, ProjectCompletedDomainEventHandler>();
         services.AddScoped<IDomainEventHandler<TaskAssignedDomainEvent>, TaskAssignedDomainEventHandler>();
         services.AddScoped<IDomainEventHandler<ApplicationReviewedDomainEvent>, ApplicationReviewedDomainEventHandler>();
+        services.AddScoped<IDomainEventHandler<ProjectInvitationSentDomainEvent>, ProjectInvitationSentDomainEventHandler>();
+        services.AddScoped<IDomainEventHandler<ProjectInvitationsBulkSentDomainEvent>, ProjectInvitationsBulkSentDomainEventHandler>();
+        services.AddScoped<IDomainEventHandler<ProjectInvitationRespondedDomainEvent>, ProjectInvitationRespondedDomainEventHandler>();
+        services.AddScoped<IDomainEventHandler<ProjectInvitationCancelledDomainEvent>, ProjectInvitationCancelledDomainEventHandler>();
         services.AddScoped<IDomainEventHandler<WaitlistPromotedDomainEvent>, WaitlistPromotedDomainEventHandler>();
         services.AddScoped<IDomainEventHandler<EventRegisteredDomainEvent>, EventRegisteredEmailDomainEventHandler>();
 

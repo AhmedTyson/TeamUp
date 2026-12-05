@@ -140,6 +140,105 @@ public sealed class ApplicationReviewedDomainEventHandler(IAppDbContext db, Time
     }
 }
 
+public sealed class ProjectInvitationSentDomainEventHandler(IAppDbContext db, TimeProvider? timeProvider = null)
+    : IDomainEventHandler<ProjectInvitationSentDomainEvent>
+{
+    private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
+
+    public async Task HandleAsync(ProjectInvitationSentDomainEvent domainEvent, CancellationToken cancellationToken = default)
+    {
+        var roleSuffix = string.IsNullOrWhiteSpace(domainEvent.ProposedRole)
+            ? string.Empty
+            : $" as {domainEvent.ProposedRole}";
+        db.Notifications.Add(new Notification
+        {
+            StudentId = domainEvent.StudentId,
+            Title = "New Project Invitation",
+            Message = $"{domainEvent.SenderName} invited you to join project '{domainEvent.ProjectTitle}'{roleSuffix}.",
+            Type = NotificationType.ProjectInvitation,
+            IsRead = false,
+            CreatedAt = _time.GetUtcNow().UtcDateTime
+        });
+        await db.SaveChangesAsync(cancellationToken);
+    }
+}
+
+public sealed class ProjectInvitationsBulkSentDomainEventHandler(IAppDbContext db, TimeProvider? timeProvider = null)
+    : IDomainEventHandler<ProjectInvitationsBulkSentDomainEvent>
+{
+    private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
+
+    public async Task HandleAsync(ProjectInvitationsBulkSentDomainEvent domainEvent, CancellationToken cancellationToken = default)
+    {
+        if (domainEvent.StudentIds.Count == 0)
+            return;
+
+        var now = _time.GetUtcNow().UtcDateTime;
+        var roleSuffix = string.IsNullOrWhiteSpace(domainEvent.ProposedRole)
+            ? string.Empty
+            : $" as {domainEvent.ProposedRole}";
+        var message = $"{domainEvent.SenderName} invited you to join project '{domainEvent.ProjectTitle}'{roleSuffix}.";
+
+        foreach (var studentId in domainEvent.StudentIds.Distinct())
+        {
+            db.Notifications.Add(new Notification
+            {
+                StudentId = studentId,
+                Title = "New Project Invitation",
+                Message = message,
+                Type = NotificationType.ProjectInvitation,
+                IsRead = false,
+                CreatedAt = now
+            });
+        }
+
+        // Single batched round-trip regardless of bulk invite size.
+        await db.SaveChangesAsync(cancellationToken);
+    }
+}
+
+public sealed class ProjectInvitationRespondedDomainEventHandler(IAppDbContext db, TimeProvider? timeProvider = null)
+    : IDomainEventHandler<ProjectInvitationRespondedDomainEvent>
+{
+    private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
+
+    public async Task HandleAsync(ProjectInvitationRespondedDomainEvent domainEvent, CancellationToken cancellationToken = default)
+    {
+        var accepted = domainEvent.Decision == InvitationStatus.Accepted;
+        var actionWord = accepted ? "accepted" : "declined";
+        db.Notifications.Add(new Notification
+        {
+            StudentId = domainEvent.SenderId,
+            Title = accepted ? "Project Invitation Accepted" : "Project Invitation Declined",
+            Message = $"{domainEvent.StudentName} {actionWord} your invitation to join '{domainEvent.ProjectTitle}'.",
+            Type = NotificationType.ProjectInvitation,
+            IsRead = false,
+            CreatedAt = _time.GetUtcNow().UtcDateTime
+        });
+        await db.SaveChangesAsync(cancellationToken);
+    }
+}
+
+public sealed class ProjectInvitationCancelledDomainEventHandler(IAppDbContext db, TimeProvider? timeProvider = null)
+    : IDomainEventHandler<ProjectInvitationCancelledDomainEvent>
+{
+    private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
+
+    public async Task HandleAsync(ProjectInvitationCancelledDomainEvent domainEvent, CancellationToken cancellationToken = default)
+    {
+        db.Notifications.Add(new Notification
+        {
+            StudentId = domainEvent.StudentId,
+            Title = "Project Invitation Cancelled",
+            Message = $"{domainEvent.SenderName} cancelled your invitation to join project '{domainEvent.ProjectTitle}'.",
+            Type = NotificationType.ProjectInvitation,
+            IsRead = false,
+            CreatedAt = _time.GetUtcNow().UtcDateTime
+        });
+        await db.SaveChangesAsync(cancellationToken);
+    }
+}
+
 public sealed class WaitlistPromotedDomainEventHandler(
     IAppDbContext db,
     ITemplateRenderer? templateRenderer = null,

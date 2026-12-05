@@ -135,6 +135,35 @@ public static class DbSeeder
             });
             await db.SaveChangesAsync(ct);
         }
+
+        // Development convenience: seed one pending incoming invitation for nour@cu.edu.eg so /projects/invitations shows live data immediately.
+        var metroProject = await db.Projects
+            .FirstOrDefaultAsync(p => p.Title == "Cairo Smart Metro & Microtransit Predictor" && p.Status == ProjectStatus.Recruiting, ct);
+        if (metroProject is not null &&
+            metroProject.CreatorId != existingOrgAdmin.StudentId &&
+            !await db.ProjectInvitations.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .AnyAsync(i => i.ProjectId == metroProject.ProjectId && i.StudentId == existingOrgAdmin.StudentId, ct) &&
+            !await db.ProjectMembers.AnyAsync(m => m.ProjectId == metroProject.ProjectId && m.StudentId == existingOrgAdmin.StudentId, ct))
+        {
+            var membersCount = await db.ProjectMembers.CountAsync(m => m.ProjectId == metroProject.ProjectId, ct);
+            var pendingCount = await db.ProjectInvitations.CountAsync(
+                i => i.ProjectId == metroProject.ProjectId && i.Status == InvitationStatus.Pending, ct);
+            if (membersCount + pendingCount < metroProject.MaxTeamSize)
+            {
+                db.ProjectInvitations.Add(new ProjectInvitation
+                {
+                    ProjectId = metroProject.ProjectId,
+                    StudentId = existingOrgAdmin.StudentId,
+                    SenderId = metroProject.CreatorId,
+                    ProposedRole = "Product Coordinator",
+                    Message = "We would love your IEEE leadership and product coordination experience on our Cairo transit pilot.",
+                    Status = InvitationStatus.Pending,
+                    CreatedAt = DateTime.UtcNow.AddHours(-6),
+                    ExpiresAt = DateTime.UtcNow.AddDays(14),
+                });
+                await db.SaveChangesAsync(ct);
+            }
+        }
     }
 
     /// <summary>
@@ -792,6 +821,18 @@ public static class DbSeeder
             .Select(x => (x.ProjectId, x.StudentId))
             .ToHashSet();
 
+        var existingInvites = (await db.ProjectInvitations.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(i => projectIds.Contains(i.ProjectId))
+                .Select(i => new { i.ProjectId, i.StudentId, i.Status })
+                .ToListAsync(ct))
+            .Select(x => (x.ProjectId, x.StudentId, x.Status))
+            .ToHashSet();
+
+        var pendingInviteCounts = existingInvites
+            .Where(x => x.Status == InvitationStatus.Pending)
+            .GroupBy(x => x.ProjectId)
+            .ToDictionary(g => g.Key, g => g.Count());
+
         foreach (var pDef in projectDefs)
         {
             if (!existingProjects.TryGetValue(pDef.Title, out var project) || project.DeletedAt is not null)
@@ -922,6 +963,52 @@ public static class DbSeeder
                     AppliedAt = DateTime.UtcNow.AddDays(-2),
                 });
             }
+
+            foreach (var inv in pDef.Invitations)
+            {
+                if (!studentsByEmail.TryGetValue(inv.StudentEmail, out var invitee) || invitee.DeletedAt is not null)
+                    continue;
+                if (invitee.Role == UserRole.PlatformAdmin || invitee.StudentId == project.CreatorId)
+                    continue;
+
+                var invStatus = Enum.TryParse<InvitationStatus>(inv.Status, true, out var parsedInvStatus)
+                    ? parsedInvStatus
+                    : InvitationStatus.Pending;
+
+                if (invStatus == InvitationStatus.Pending)
+                {
+                    if (project.Status != ProjectStatus.Recruiting)
+                        continue;
+                    if (memberSet.Contains(invitee.StudentId) || existingApps.Contains((project.ProjectId, invitee.StudentId)))
+                        continue;
+                    var currentPending = pendingInviteCounts.GetValueOrDefault(project.ProjectId, 0);
+                    if (memberSet.Count + currentPending >= project.MaxTeamSize)
+                        continue;
+                }
+
+                if (!existingInvites.Add((project.ProjectId, invitee.StudentId, invStatus)))
+                    continue;
+
+                var createdAt = invStatus == InvitationStatus.Pending
+                    ? DateTime.UtcNow.AddDays(-1)
+                    : DateTime.UtcNow.AddDays(-5);
+
+                db.ProjectInvitations.Add(new ProjectInvitation
+                {
+                    ProjectId = project.ProjectId,
+                    StudentId = invitee.StudentId,
+                    SenderId = project.CreatorId,
+                    ProposedRole = string.IsNullOrWhiteSpace(inv.ProposedRole) ? "Member" : inv.ProposedRole.Trim(),
+                    Message = inv.Message,
+                    Status = invStatus,
+                    CreatedAt = createdAt,
+                    ExpiresAt = createdAt.AddDays(Math.Clamp(inv.ExpiresOffsetDays, 1, 90)),
+                    RespondedAt = invStatus == InvitationStatus.Pending ? null : DateTime.UtcNow.AddDays(-3),
+                });
+
+                if (invStatus == InvitationStatus.Pending)
+                    pendingInviteCounts[project.ProjectId] = pendingInviteCounts.GetValueOrDefault(project.ProjectId, 0) + 1;
+            }
         }
 
         await db.SaveChangesAsync(ct);
@@ -1002,6 +1089,58 @@ public static class DbSeeder
                     RequiredYearsOfExperience = years,
                 });
             }
+        }
+
+        await db.SaveChangesAsync(ct);
+
+        // Seed realistic invitations on the admin flagship showcase project while keeping open seats for demos & bulk invites.
+        var showcaseInvites = new (string Email, string Role, string Message, InvitationStatus Status)[]
+        {
+            ("seif.wael@bis.helwan.edu.eg", "AI & Data Engineer", "Your Python and SQL Server analytics portfolio fits our cross-campus squad well.", InvitationStatus.Pending),
+            ("ziad.hossam@bis.helwan.edu.eg", "TypeScript Architect", "Would you like to join our frontend systems track this semester?", InvitationStatus.Rejected),
+        };
+
+        var targetEmails = showcaseInvites.Select(x => x.Email).ToArray();
+        var targetStudents = await db.Students
+            .Where(s => targetEmails.Contains(s.Email) && s.Role != UserRole.PlatformAdmin)
+            .ToDictionaryAsync(s => s.Email, StringComparer.OrdinalIgnoreCase, ct);
+
+        var existingShowcaseInvites = (await db.ProjectInvitations
+                .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(i => i.ProjectId == project.ProjectId)
+                .Select(i => new { i.StudentId, i.Status })
+                .ToListAsync(ct))
+            .Select(x => (x.StudentId, x.Status))
+            .ToHashSet();
+
+        var activeMembers = await db.ProjectMembers.CountAsync(m => m.ProjectId == project.ProjectId, ct);
+        var activePending = existingShowcaseInvites.Count(x => x.Status == InvitationStatus.Pending);
+
+        foreach (var (email, role, message, status) in showcaseInvites)
+        {
+            if (!targetStudents.TryGetValue(email, out var stu))
+                continue;
+            if (status == InvitationStatus.Pending && activeMembers + activePending >= project.MaxTeamSize)
+                continue;
+            if (!existingShowcaseInvites.Add((stu.StudentId, status)))
+                continue;
+
+            var createdAt = status == InvitationStatus.Pending ? DateTime.UtcNow.AddHours(-18) : DateTime.UtcNow.AddDays(-4);
+            db.ProjectInvitations.Add(new ProjectInvitation
+            {
+                ProjectId = project.ProjectId,
+                StudentId = stu.StudentId,
+                SenderId = adminStudentId,
+                ProposedRole = role,
+                Message = message,
+                Status = status,
+                CreatedAt = createdAt,
+                ExpiresAt = createdAt.AddDays(14),
+                RespondedAt = status == InvitationStatus.Pending ? null : DateTime.UtcNow.AddDays(-2),
+            });
+
+            if (status == InvitationStatus.Pending)
+                activePending++;
         }
 
         await db.SaveChangesAsync(ct);

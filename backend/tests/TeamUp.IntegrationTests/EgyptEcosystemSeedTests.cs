@@ -41,6 +41,8 @@ public class EgyptEcosystemSeedTests
         var evtCount1 = await db.Events.CountAsync();
         var appCount1 = await db.MembershipApplications.CountAsync();
 
+        var invCount1 = await db.ProjectInvitations.CountAsync();
+
         // Forced second sync + non-forced fast-path skip must produce zero duplicates
         await DbSeeder.SyncEcosystemCatalogAsync(db, isDevelopment: false, forceSync: true);
         await DbSeeder.SyncEcosystemCatalogAsync(db, isDevelopment: false, forceSync: false);
@@ -54,6 +56,13 @@ public class EgyptEcosystemSeedTests
         Assert.Equal(projCount1, await db.Projects.CountAsync());
         Assert.Equal(evtCount1, await db.Events.CountAsync());
         Assert.Equal(appCount1, await db.MembershipApplications.CountAsync());
+        Assert.Equal(invCount1, await db.ProjectInvitations.CountAsync());
+        Assert.True(invCount1 >= 4, $"Expected >= 4 seeded project invitations, got {invCount1}");
+        var invStatuses = await db.ProjectInvitations.Select(i => i.Status).Distinct().ToListAsync();
+        Assert.Contains(InvitationStatus.Pending, invStatuses);
+        Assert.Contains(InvitationStatus.Accepted, invStatuses);
+        Assert.Contains(InvitationStatus.Rejected, invStatuses);
+        Assert.Contains(InvitationStatus.Cancelled, invStatuses);
 
         // Egyptian universities + BIS Helwan + HTTPS logos
         Assert.True(uniCount1 >= 45, $"Expected >= 45 Egyptian universities, got {uniCount1}");

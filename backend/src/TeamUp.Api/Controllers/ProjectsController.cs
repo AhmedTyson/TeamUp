@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using TeamUp.Api.Controllers.Common;
 using TeamUp.Application.Common;
 using TeamUp.Application.Projects;
+using TeamUp.Domain.Enums;
 
 namespace TeamUp.Api.Controllers;
 
@@ -13,7 +15,8 @@ public sealed class ProjectsController(
     IProjectSkillService skillService,
     IProjectMemberService memberService,
     IProjectTaskService taskService,
-    IProjectRecommendationService recommendationService) : BaseApiController
+    IProjectRecommendationService recommendationService,
+    IProjectInvitationService invitationService) : BaseApiController
 {
     #region Project CRUD
 
@@ -145,10 +148,11 @@ public sealed class ProjectsController(
         [FromRoute] int id,
         [FromQuery] int maxResults = 10,
         [FromQuery] int minMatchPercentage = 1,
+        [FromQuery] bool includeInvited = true,
         CancellationToken ct = default)
     {
         var result = await recommendationService.GetRecommendedCandidatesForProjectAsync(
-            CurrentStudentId, id, maxResults, minMatchPercentage, ct);
+            CurrentStudentId, id, maxResults, minMatchPercentage, includeInvited, ct);
         return OkResponse(result);
     }
 
@@ -191,6 +195,58 @@ public sealed class ProjectsController(
     {
         await memberService.WithdrawApplicationAsync(CurrentStudentId, id, appId, ct);
         return NoContentResponse();
+    }
+
+    #endregion
+
+    #region Project Invitations
+
+    [HttpGet("{id:int}/invitations")]
+    [ProducesOk<IReadOnlyList<ProjectInvitationDto>>, ProducesNotFound, ProducesForbidden]
+    public async Task<IActionResult> GetProjectInvitations(
+        [FromRoute] int id,
+        [FromQuery] InvitationStatus? status = null,
+        CancellationToken ct = default)
+    {
+        var result = await invitationService.GetProjectInvitationsAsync(CurrentStudentId, id, status, ct);
+        return OkResponse(result);
+    }
+
+    [HttpPost("{id:int}/invitations")]
+    [EnableRateLimiting("invitations-policy")]
+    [ProducesCreated<ProjectInvitationDto>]
+    [ProducesNotFound, ProducesForbidden, ProducesConflict]
+    public async Task<IActionResult> SendInvitation(
+        [FromRoute] int id,
+        [FromBody] SendProjectInvitationRequest request,
+        CancellationToken ct)
+    {
+        var result = await invitationService.SendInvitationAsync(CurrentStudentId, id, request, ct);
+        return CreatedResponse(nameof(GetProjectInvitations), new { id }, result, "Invitation sent successfully.");
+    }
+
+    [HttpPost("{id:int}/invitations/bulk")]
+    [EnableRateLimiting("invitations-policy")]
+    [ProducesCreated<IReadOnlyList<ProjectInvitationDto>>]
+    [ProducesNotFound, ProducesForbidden, ProducesConflict]
+    public async Task<IActionResult> SendBulkInvitations(
+        [FromRoute] int id,
+        [FromBody] BulkSendProjectInvitationRequest request,
+        CancellationToken ct)
+    {
+        var result = await invitationService.SendBulkInvitationsAsync(CurrentStudentId, id, request, ct);
+        return CreatedResponse(nameof(GetProjectInvitations), new { id }, result, "Invitations sent successfully.");
+    }
+
+    [HttpDelete("{id:int}/invitations/{invitationId:int}")]
+    [ProducesOk<ProjectInvitationDto>, ProducesNotFound, ProducesForbidden, ProducesConflict]
+    public async Task<IActionResult> CancelInvitation(
+        [FromRoute] int id,
+        [FromRoute] int invitationId,
+        CancellationToken ct)
+    {
+        var result = await invitationService.CancelInvitationAsync(CurrentStudentId, id, invitationId, ct);
+        return OkResponse(result, "Invitation cancelled successfully.");
     }
 
     #endregion

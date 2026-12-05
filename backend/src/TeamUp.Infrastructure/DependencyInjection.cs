@@ -53,6 +53,10 @@ public static class DependencyInjection
                 o => Math.Abs((o.SkillMatchWeight + o.ExperienceMatchWeight + o.TeamContributionWeight) - 1.0) <= 0.001,
                 "Recommendations candidate weights (SkillMatchWeight + ExperienceMatchWeight + TeamContributionWeight) must sum to 1.0.")
             .ValidateOnStart();
+        services.AddOptions<InvitationOptions>()
+            .Bind(config.GetSection(InvitationOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
 
         #endregion
 

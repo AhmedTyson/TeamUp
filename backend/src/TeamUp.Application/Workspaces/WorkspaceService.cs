@@ -35,6 +35,7 @@ public sealed class WorkspaceService(
     IProjectService projects,
     IProjectMemberService projectMembers,
     IProjectTaskService projectTasks,
+    IProjectInvitationService projectInvitations,
     IGamificationService gamification,
     IBadgeService badges,
     INotificationService notifications,
@@ -106,6 +107,15 @@ public sealed class WorkspaceService(
         var availableSkills = isCreator
             ? await skills.GetSkillsAsync(null, null, ct)
             : null;
+        var invitations = isCreator
+            ? await projectInvitations.GetProjectInvitationsAsync(actorStudentId, projectId, null, ct)
+            : null;
+        var pendingInvitationCount = invitations is null
+            ? 0
+            : invitations.Count(i => i.Status == InvitationStatus.Pending && !i.IsExpired);
+        var myInvitation = !isCreator && !isMember
+            ? await projectInvitations.GetMyActiveInvitationForProjectAsync(actorStudentId, projectId, ct)
+            : null;
 
         return new ProjectWorkspaceDto(
             project,
@@ -115,7 +125,10 @@ public sealed class WorkspaceService(
             myApplication,
             tasks,
             mySkills,
-            availableSkills);
+            availableSkills,
+            invitations,
+            myInvitation,
+            pendingInvitationCount);
     }
 
     public async Task<OrganizationWorkspaceDto> GetOrganizationWorkspaceAsync(
@@ -158,8 +171,23 @@ public sealed class WorkspaceService(
         var unread = await notifications.GetUnreadCountAsync(studentId, ct);
         var recruiting = await projects.GetProjectsAsync(
             null, nameof(ProjectStatus.Recruiting), null, new PageRequest(1, DashboardProjectsPageSize), ct);
+        var pendingInvitationsCount = await projectInvitations.GetMyPendingCountAsync(studentId, ct);
+        var pendingInvitations = pendingInvitationsCount > 0
+            ? (await projectInvitations.GetMyInvitationsAsync(studentId, InvitationStatus.Pending, ct))
+                .Where(i => !i.IsExpired)
+                .Take(DashboardProjectsPageSize)
+                .ToList()
+            : [];
 
-        return new StudentDashboardDto(score, registrations, applications, inbox, unread, recruiting);
+        return new StudentDashboardDto(
+            score,
+            registrations,
+            applications,
+            inbox,
+            unread,
+            recruiting,
+            pendingInvitationsCount,
+            pendingInvitations);
     }
 
     public async Task<OrgAdminDashboardDto> GetOrgAdminDashboardAsync(

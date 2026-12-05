@@ -50,6 +50,8 @@ public static class SqliteDevSchemaPatcher
         ("Event", "MeetingUrl", "ALTER TABLE \"Event\" ADD COLUMN \"MeetingUrl\" TEXT NULL;"),
         ("Event", "OrganizationUnitId", "ALTER TABLE \"Event\" ADD COLUMN \"OrganizationUnitId\" INTEGER NULL;"),
         ("ProjectRequiredSkill", "RequiredYearsOfExperience", "ALTER TABLE \"ProjectRequiredSkill\" ADD COLUMN \"RequiredYearsOfExperience\" REAL NULL;"),
+        ("ProjectInvitation", "ProposedRole", "ALTER TABLE \"ProjectInvitation\" ADD COLUMN \"ProposedRole\" TEXT NOT NULL DEFAULT 'Member';"),
+        ("ProjectInvitation", "ExpiresAt", "ALTER TABLE \"ProjectInvitation\" ADD COLUMN \"ExpiresAt\" TEXT NULL;"),
     ];
 
     private static readonly string[] DdlCreateIfMissingStatements =
@@ -62,7 +64,12 @@ public static class SqliteDevSchemaPatcher
         "CREATE TABLE IF NOT EXISTS OrganizationCreationRequest (RequestId INTEGER PRIMARY KEY AUTOINCREMENT, RequesterStudentId INTEGER NOT NULL, Name TEXT NOT NULL, Description TEXT NOT NULL, Category TEXT NOT NULL, Scope TEXT NOT NULL DEFAULT 'UniversityBranch', UniversityId INTEGER NULL, City TEXT NULL, LogoUrl TEXT NULL, CoverImageUrl TEXT NULL, WebsiteUrl TEXT NULL, CurrentSeasonName TEXT NULL, Justification TEXT NULL, Status TEXT NOT NULL DEFAULT 'Pending', RequestedAt TEXT NOT NULL DEFAULT (datetime('now')), ReviewedAt TEXT NULL, ReviewedByStudentId INTEGER NULL, ReviewNotes TEXT NULL, CreatedOrganizationId INTEGER NULL, DeletedAt TEXT NULL, FOREIGN KEY (RequesterStudentId) REFERENCES Student (StudentId), FOREIGN KEY (UniversityId) REFERENCES University (UniversityId), FOREIGN KEY (ReviewedByStudentId) REFERENCES Student (StudentId), FOREIGN KEY (CreatedOrganizationId) REFERENCES Organization (OrganizationId));",
         "CREATE UNIQUE INDEX IF NOT EXISTS IX_OrganizationCreationRequest_RequesterStudentId_Name ON OrganizationCreationRequest (RequesterStudentId, Name) WHERE DeletedAt IS NULL AND Status = 'Pending';",
         "CREATE INDEX IF NOT EXISTS IX_OrganizationCreationRequest_Status_RequestedAt ON OrganizationCreationRequest (Status, RequestedAt) WHERE DeletedAt IS NULL;",
-        "CREATE INDEX IF NOT EXISTS IX_OrganizationCreationRequest_RequesterStudentId ON OrganizationCreationRequest (RequesterStudentId);"
+        "CREATE INDEX IF NOT EXISTS IX_OrganizationCreationRequest_RequesterStudentId ON OrganizationCreationRequest (RequesterStudentId);",
+        "CREATE TABLE IF NOT EXISTS ProjectInvitation (InvitationId INTEGER PRIMARY KEY AUTOINCREMENT, ProjectId INTEGER NOT NULL, StudentId INTEGER NOT NULL, SenderId INTEGER NOT NULL, ProposedRole TEXT NOT NULL DEFAULT 'Member', Message TEXT NULL, Status TEXT NOT NULL DEFAULT 'Pending', CreatedAt TEXT NOT NULL DEFAULT (datetime('now')), ExpiresAt TEXT NULL, RespondedAt TEXT NULL, DeletedAt TEXT NULL, CONSTRAINT CK_ProjectInvitation_Status CHECK ([Status] IN ('Pending', 'Accepted', 'Rejected', 'Cancelled')), FOREIGN KEY (ProjectId) REFERENCES Project (ProjectId) ON DELETE RESTRICT, FOREIGN KEY (StudentId) REFERENCES Student (StudentId) ON DELETE RESTRICT, FOREIGN KEY (SenderId) REFERENCES Student (StudentId) ON DELETE RESTRICT);",
+        "CREATE UNIQUE INDEX IF NOT EXISTS IX_ProjectInvitation_ProjectId_StudentId ON ProjectInvitation (ProjectId, StudentId) WHERE [DeletedAt] IS NULL AND [Status] = 'Pending';",
+        "CREATE INDEX IF NOT EXISTS IX_ProjectInvitation_SenderId ON ProjectInvitation (SenderId);",
+        "CREATE INDEX IF NOT EXISTS IX_ProjectInvitation_StudentId_Status_CreatedAt_InvitationId ON ProjectInvitation (StudentId, Status, CreatedAt, InvitationId);",
+        "CREATE INDEX IF NOT EXISTS IX_ProjectInvitation_ProjectId_Status_CreatedAt_InvitationId ON ProjectInvitation (ProjectId, Status, CreatedAt, InvitationId);"
     ];
 
     public static async Task PatchAsync(AppDbContext db, CancellationToken ct = default)
@@ -96,6 +103,7 @@ public static class SqliteDevSchemaPatcher
         await RebuildScoreTransactionIfMissingAttendanceRevocationAsync(conn, ct);
         await RebuildStudentSkillIfMissingSixLevelsAsync(conn, ct);
         await RebuildProjectRequiredSkillIfMissingSixLevelsAsync(conn, ct);
+        await RebuildNotificationIfMissingProjectInvitationAsync(conn, ct);
     }
 
     #endregion
@@ -325,6 +333,39 @@ public static class SqliteDevSchemaPatcher
             FROM "_ProjectRequiredSkill_legacy";
             DROP TABLE "_ProjectRequiredSkill_legacy";
             CREATE INDEX "IX_ProjectRequiredSkill_SkillId" ON "ProjectRequiredSkill" ("SkillId");
+            """, ct);
+    }
+
+    private static async Task RebuildNotificationIfMissingProjectInvitationAsync(DbConnection conn, CancellationToken ct)
+    {
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'Notification';";
+        var createSql = (await cmd.ExecuteScalarAsync(ct)) as string;
+        if (string.IsNullOrWhiteSpace(createSql) ||
+            createSql.Contains("ProjectInvitation", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        await ExecuteTableRebuildAsync(conn, """
+            ALTER TABLE "Notification" RENAME TO "_Notification_legacy";
+            CREATE TABLE "Notification" (
+                "NotificationId" INTEGER NOT NULL CONSTRAINT "PK_Notification" PRIMARY KEY AUTOINCREMENT,
+                "StudentId" INTEGER NOT NULL,
+                "Title" TEXT NOT NULL,
+                "Message" TEXT NOT NULL,
+                "Type" TEXT NOT NULL,
+                "IsRead" INTEGER NOT NULL DEFAULT 0,
+                "CreatedAt" TEXT NOT NULL DEFAULT (datetime('now')),
+                "DeletedAt" TEXT NULL,
+                CONSTRAINT "CK_Notification_Type" CHECK ([Type] IN ('ApplicationStatus', 'TaskAssigned', 'BadgeEarned', 'EventReminder', 'ProjectInvitation')),
+                CONSTRAINT "FK_Notification_Student_StudentId" FOREIGN KEY ("StudentId") REFERENCES "Student" ("StudentId") ON DELETE RESTRICT
+            );
+            INSERT INTO "Notification" ("NotificationId", "StudentId", "Title", "Message", "Type", "IsRead", "CreatedAt", "DeletedAt")
+            SELECT "NotificationId", "StudentId", "Title", "Message", "Type", "IsRead", "CreatedAt", "DeletedAt"
+            FROM "_Notification_legacy";
+            DROP TABLE "_Notification_legacy";
+            CREATE INDEX "IX_Notification_StudentId_IsRead_CreatedAt" ON "Notification" ("StudentId", "IsRead", "CreatedAt");
             """, ct);
     }
 

@@ -1755,3 +1755,148 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202235500_AddProjectInvitations'
+)
+BEGIN
+    CREATE TABLE [ProjectInvitation] (
+        [InvitationId] int NOT NULL IDENTITY,
+        [ProjectId] int NOT NULL,
+        [StudentId] int NOT NULL,
+        [SenderId] int NOT NULL,
+        [Message] nvarchar(500) NULL,
+        [Status] varchar(30) NOT NULL DEFAULT 'Pending',
+        [CreatedAt] datetime2 NOT NULL DEFAULT (SYSUTCDATETIME()),
+        [RespondedAt] datetime2 NULL,
+        [DeletedAt] datetime2 NULL,
+        CONSTRAINT [PK_ProjectInvitation] PRIMARY KEY ([InvitationId]),
+        CONSTRAINT [CK_ProjectInvitation_Status] CHECK ([Status] IN ('Pending', 'Accepted', 'Rejected', 'Cancelled')),
+        CONSTRAINT [FK_ProjectInvitation_Project_ProjectId] FOREIGN KEY ([ProjectId]) REFERENCES [Project] ([ProjectId]) ON DELETE NO ACTION,
+        CONSTRAINT [FK_ProjectInvitation_Student_SenderId] FOREIGN KEY ([SenderId]) REFERENCES [Student] ([StudentId]) ON DELETE NO ACTION,
+        CONSTRAINT [FK_ProjectInvitation_Student_StudentId] FOREIGN KEY ([StudentId]) REFERENCES [Student] ([StudentId]) ON DELETE NO ACTION
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202235500_AddProjectInvitations'
+)
+BEGIN
+    CREATE INDEX [IX_ProjectInvitation_ProjectId_Status_CreatedAt] ON [ProjectInvitation] ([ProjectId], [Status], [CreatedAt]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202235500_AddProjectInvitations'
+)
+BEGIN
+    EXEC(N'CREATE UNIQUE INDEX [IX_ProjectInvitation_ProjectId_StudentId] ON [ProjectInvitation] ([ProjectId], [StudentId]) WHERE [DeletedAt] IS NULL AND [Status] = ''Pending''');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202235500_AddProjectInvitations'
+)
+BEGIN
+    CREATE INDEX [IX_ProjectInvitation_SenderId] ON [ProjectInvitation] ([SenderId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202235500_AddProjectInvitations'
+)
+BEGIN
+    CREATE INDEX [IX_ProjectInvitation_StudentId_Status_CreatedAt] ON [ProjectInvitation] ([StudentId], [Status], [CreatedAt]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202235500_AddProjectInvitations'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261202235500_AddProjectInvitations', N'11.0.0');
+END;
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205232204_HardenProjectInvitationsSchema'
+)
+BEGIN
+    DROP INDEX [IX_ProjectInvitation_ProjectId_Status_CreatedAt] ON [ProjectInvitation];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205232204_HardenProjectInvitationsSchema'
+)
+BEGIN
+    DROP INDEX [IX_ProjectInvitation_StudentId_Status_CreatedAt] ON [ProjectInvitation];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205232204_HardenProjectInvitationsSchema'
+)
+BEGIN
+    ALTER TABLE [Notification] DROP CONSTRAINT [CK_Notification_Type];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205232204_HardenProjectInvitationsSchema'
+)
+BEGIN
+    ALTER TABLE [ProjectInvitation] ADD [ExpiresAt] datetime2 NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205232204_HardenProjectInvitationsSchema'
+)
+BEGIN
+    ALTER TABLE [ProjectInvitation] ADD [ProposedRole] nvarchar(60) NOT NULL DEFAULT N'Member';
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205232204_HardenProjectInvitationsSchema'
+)
+BEGIN
+    CREATE INDEX [IX_ProjectInvitation_ProjectId_Status_CreatedAt_InvitationId] ON [ProjectInvitation] ([ProjectId], [Status], [CreatedAt], [InvitationId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205232204_HardenProjectInvitationsSchema'
+)
+BEGIN
+    CREATE INDEX [IX_ProjectInvitation_StudentId_Status_CreatedAt_InvitationId] ON [ProjectInvitation] ([StudentId], [Status], [CreatedAt], [InvitationId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205232204_HardenProjectInvitationsSchema'
+)
+BEGIN
+    EXEC(N'ALTER TABLE [Notification] ADD CONSTRAINT [CK_Notification_Type] CHECK ([Type] IN (''ApplicationStatus'', ''TaskAssigned'', ''BadgeEarned'', ''EventReminder'', ''ProjectInvitation''))');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205232204_HardenProjectInvitationsSchema'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261205232204_HardenProjectInvitationsSchema', N'11.0.0');
+END;
+
+COMMIT;
+GO
+

@@ -1,4 +1,6 @@
 using FluentValidation;
+using Microsoft.Extensions.Options;
+using TeamUp.Application.Common.Security;
 using TeamUp.Domain.Enums;
 
 namespace TeamUp.Application.Projects.Validators;
@@ -129,5 +131,56 @@ public sealed class AssignTaskRequestValidator : AbstractValidator<AssignTaskReq
     {
         RuleFor(x => x.StudentId)
             .GreaterThan(0).WithMessage("A valid student ID is required for task assignment.");
+    }
+}
+
+public sealed class SendProjectInvitationRequestValidator : AbstractValidator<SendProjectInvitationRequest>
+{
+    public SendProjectInvitationRequestValidator()
+    {
+        RuleFor(x => x.StudentId)
+            .GreaterThan(0).WithMessage("A valid student ID is required.");
+
+        RuleFor(x => x.Message)
+            .MaximumLength(500).WithMessage("Invitation message cannot exceed 500 characters.")
+            .When(x => x.Message is not null);
+
+        RuleFor(x => x.ProposedRole)
+            .MaximumLength(60).WithMessage("Proposed role cannot exceed 60 characters.")
+            .When(x => x.ProposedRole is not null);
+
+        RuleFor(x => x.ExpiresInDays)
+            .InclusiveBetween(1, 90).WithMessage("Invitation expiration must be between 1 and 90 days.")
+            .When(x => x.ExpiresInDays.HasValue);
+    }
+}
+
+public sealed class BulkSendProjectInvitationRequestValidator : AbstractValidator<BulkSendProjectInvitationRequest>
+{
+    public BulkSendProjectInvitationRequestValidator(IOptions<InvitationOptions>? invitationOptions = null)
+    {
+        var maxBulk = invitationOptions?.Value.MaxBulkInviteSize is >= 1 and <= 50
+            ? invitationOptions.Value.MaxBulkInviteSize
+            : 20;
+
+        RuleFor(x => x.StudentIds)
+            .NotEmpty().WithMessage("At least one student ID must be provided.")
+            .Must(ids => ids is not null && ids.Count <= maxBulk)
+            .WithMessage($"Cannot invite more than {maxBulk} students in a single request.");
+
+        RuleForEach(x => x.StudentIds)
+            .GreaterThan(0).WithMessage("Each student ID must be a positive integer.");
+
+        RuleFor(x => x.Message)
+            .MaximumLength(500).WithMessage("Invitation message cannot exceed 500 characters.")
+            .When(x => x.Message is not null);
+
+        RuleFor(x => x.ProposedRole)
+            .MaximumLength(60).WithMessage("Proposed role cannot exceed 60 characters.")
+            .When(x => x.ProposedRole is not null);
+
+        RuleFor(x => x.ExpiresInDays)
+            .InclusiveBetween(1, 90).WithMessage("Invitation expiration must be between 1 and 90 days.")
+            .When(x => x.ExpiresInDays.HasValue);
     }
 }
