@@ -1,10 +1,21 @@
+// Date: 2026-12-02
+// Purpose: Request and response DTO contracts for project invitations / proposals.
+
 using TeamUp.Domain.Enums;
 
 namespace TeamUp.Application.Projects;
 
-public sealed record SendProjectInvitationRequest(int StudentId, string? Message = null);
+public sealed record SendProjectInvitationRequest(
+    int StudentId,
+    string? Message = null,
+    string? ProposedRole = null,
+    int? ExpiresInDays = null);
 
-public sealed record BulkSendProjectInvitationRequest(IReadOnlyList<int> StudentIds, string? Message = null);
+public sealed record BulkSendProjectInvitationRequest(
+    IReadOnlyList<int> StudentIds,
+    string? Message = null,
+    string? ProposedRole = null,
+    int? ExpiresInDays = null);
 
 public sealed record ProjectInvitationDto(
     int InvitationId,
@@ -21,4 +32,12 @@ public sealed record ProjectInvitationDto(
     string? Message,
     InvitationStatus Status,
     DateTime CreatedAt,
-    DateTime? RespondedAt);
+    DateTime? RespondedAt,
+    string ProposedRole = "Member",
+    DateTime? ExpiresAt = null,
+    string? StudentPhotoUrl = null,
+    string? SenderPhotoUrl = null,
+    string? ProjectCoverImageUrl = null,
+    string? StudentFacultyName = null,
+    string? StudentUniversityName = null,
+    bool IsExpired = false);

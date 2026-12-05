@@ -38,7 +38,10 @@ public sealed record ProjectWorkspaceDto(
     ProjectApplicationDto? MyApplication,
     IReadOnlyList<ProjectTaskDto>? Tasks,
     IReadOnlyList<StudentSkillDto> MySkills,
-    IReadOnlyList<SkillDto>? AvailableSkills);
+    IReadOnlyList<SkillDto>? AvailableSkills,
+    IReadOnlyList<ProjectInvitationDto>? Invitations = null,
+    ProjectInvitationDto? MyInvitation = null,
+    int PendingInvitationCount = 0);
 
 public sealed record OrganizationWorkspaceDto(
     OrganizationDetailDto Organization,
@@ -58,7 +61,9 @@ public sealed record StudentDashboardDto(
     IReadOnlyList<MembershipApplicationDto> MyApplications,
     IReadOnlyList<NotificationDto> Notifications,
     int UnreadNotificationsCount,
-    PagedResult<ProjectListItemDto> RecruitingProjects);
+    PagedResult<ProjectListItemDto> RecruitingProjects,
+    int PendingInvitationsCount = 0,
+    IReadOnlyList<ProjectInvitationDto>? PendingInvitations = null);
 
 public sealed record OrgAdminDashboardDto(
     IReadOnlyList<OrganizationSummaryDto> ManagedOrganizations,

@@ -41,7 +41,9 @@ public sealed class ProjectInvitationServiceTests : IDisposable
         var services = new ServiceCollection();
         services.AddScoped<IAppDbContext>(_ => CreateDb());
         services.AddScoped<IDomainEventHandler<ProjectInvitationSentDomainEvent>, ProjectInvitationSentDomainEventHandler>();
+        services.AddScoped<IDomainEventHandler<ProjectInvitationsBulkSentDomainEvent>, ProjectInvitationsBulkSentDomainEventHandler>();
         services.AddScoped<IDomainEventHandler<ProjectInvitationRespondedDomainEvent>, ProjectInvitationRespondedDomainEventHandler>();
+        services.AddScoped<IDomainEventHandler<ProjectInvitationCancelledDomainEvent>, ProjectInvitationCancelledDomainEventHandler>();
         services.AddSingleton<IDomainEventDispatcher>(sp => new DomainEventDispatcher(sp, NullLogger<DomainEventDispatcher>.Instance));
         var sp = services.BuildServiceProvider();
         var dispatcher = sp.GetRequiredService<IDomainEventDispatcher>();
@@ -316,5 +318,149 @@ public sealed class ProjectInvitationServiceTests : IDisposable
         Assert.False(bulkValidator.Validate(new BulkSendProjectInvitationRequest([], "Hi")).IsValid);
         Assert.False(bulkValidator.Validate(new BulkSendProjectInvitationRequest([1, 0], "Hi")).IsValid);
         Assert.False(bulkValidator.Validate(new BulkSendProjectInvitationRequest(Enumerable.Range(1, 21).ToList())).IsValid);
+        Assert.False(singleValidator.Validate(new SendProjectInvitationRequest(1, "Hi", new string('r', 61))).IsValid);
+        Assert.False(singleValidator.Validate(new SendProjectInvitationRequest(1, "Hi", "Dev", 0)).IsValid);
+        Assert.False(singleValidator.Validate(new SendProjectInvitationRequest(1, "Hi", "Dev", 91)).IsValid);
+    }
+
+    [Fact]
+    public async Task Queries_AndNotificationType_AndProposedRole_AndCancelNotification_Work()
+    {
+        var (db, service) = CreateDbAndServiceWithNotifications();
+        await using var _ = db;
+        var (ownerId, c1Id, c2Id, _, projectId) = await SeedScenarioAsync(db, maxTeamSize: 4);
+
+        var sent = await service.SendInvitationAsync(
+            ownerId, projectId, new SendProjectInvitationRequest(c1Id, "Build APIs", "Backend Lead", 10));
+        Assert.Equal("Backend Lead", sent.ProposedRole);
+        Assert.NotNull(sent.ExpiresAt);
+        Assert.False(sent.IsExpired);
+        Assert.NotNull(sent.ProjectCoverImageUrl);
+
+        var projectList = await service.GetProjectInvitationsAsync(ownerId, projectId, InvitationStatus.Pending);
+        Assert.Single(projectList);
+        Assert.Equal("Backend Lead", projectList[0].ProposedRole);
+
+        var myList = await service.GetMyInvitationsAsync(c1Id, InvitationStatus.Pending);
+        Assert.Single(myList);
+        Assert.Equal(1, await service.GetMyPendingCountAsync(c1Id));
+
+        await service.AcceptInvitationAsync(c1Id, sent.InvitationId);
+        var member = await db.ProjectMembers.FirstAsync(m => m.ProjectId == projectId && m.StudentId == c1Id);
+        Assert.Equal("Backend Lead", member.Role);
+
+        var inv2 = await service.SendInvitationAsync(ownerId, projectId, new SendProjectInvitationRequest(c2Id, "ML task", "ML Engineer"));
+        await service.CancelInvitationAsync(ownerId, projectId, inv2.InvitationId);
+
+        await using var verifyDb = CreateDb();
+        var allNotifs = await verifyDb.Notifications.ToListAsync();
+        Assert.All(allNotifs, n => Assert.Equal(NotificationType.ProjectInvitation, n.Type));
+        Assert.Contains(allNotifs, n => n.StudentId == c2Id && n.Title == "Project Invitation Cancelled");
+    }
+
+    [Fact]
+    public async Task BulkInvite_ConflictMessageUsesStudentFullName_NotRawDatabaseId()
+    {
+        await using var db = CreateDb();
+        var (ownerId, c1Id, c2Id, _, projectId) = await SeedScenarioAsync(db, maxTeamSize: 4);
+        var service = new ProjectInvitationService(db);
+
+        await service.SendInvitationAsync(ownerId, projectId, new SendProjectInvitationRequest(c1Id));
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
+            service.SendBulkInvitationsAsync(ownerId, projectId, new BulkSendProjectInvitationRequest([c1Id, c2Id])));
+        Assert.Contains("Sara Dev", ex.Message);
+        Assert.DoesNotContain($"student {c1Id}", ex.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class MutableTimeProvider(DateTimeOffset start) : TimeProvider
+    {
+        private DateTimeOffset _now = start;
+        public override DateTimeOffset GetUtcNow() => _now;
+        public void Advance(TimeSpan delta) => _now = _now.Add(delta);
+    }
+
+    [Fact]
+    public async Task ExpiredInvitation_CannotBeAccepted_DoesNotReserveSeat_AndAllowsReInvite()
+    {
+        var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero));
+        await using var db = CreateDb();
+        var (ownerId, c1Id, c2Id, _, projectId) = await SeedScenarioAsync(db, maxTeamSize: 2);
+        var service = new ProjectInvitationService(db, clock);
+
+        var inv1 = await service.SendInvitationAsync(ownerId, projectId, new SendProjectInvitationRequest(c1Id, "Short window", "Dev", ExpiresInDays: 2));
+        Assert.Equal(1, await service.GetMyPendingCountAsync(c1Id));
+
+        // Advance past expiration window
+        clock.Advance(TimeSpan.FromDays(3));
+        Assert.Equal(0, await service.GetMyPendingCountAsync(c1Id));
+
+        await Assert.ThrowsAsync<ConflictException>(() => service.AcceptInvitationAsync(c1Id, inv1.InvitationId));
+
+        // Seat is released so c2 can be invited even while inv1 expired
+        var reInvite = await service.SendInvitationAsync(ownerId, projectId, new SendProjectInvitationRequest(c1Id, "Renewed", "Dev", ExpiresInDays: 7));
+        Assert.Equal(InvitationStatus.Pending, reInvite.Status);
+        Assert.NotEqual(inv1.InvitationId, reInvite.InvitationId);
+
+        var oldInv = await db.ProjectInvitations.FirstAsync(i => i.InvitationId == inv1.InvitationId);
+        Assert.Equal(InvitationStatus.Cancelled, oldInv.Status);
+    }
+
+    [Fact]
+    public async Task CrossFeatureGuards_ProjectServiceAndRecommendations_StayConsistentWithInvitations()
+    {
+        await using var db = CreateDb();
+        var (ownerId, c1Id, c2Id, _, projectId) = await SeedScenarioAsync(db, maxTeamSize: 2);
+        var skill = new Skill { Name = "Python", Category = "AI" };
+        db.Skills.Add(skill);
+        await db.SaveChangesAsync();
+        db.ProjectRequiredSkills.Add(new ProjectRequiredSkill { ProjectId = projectId, SkillId = skill.SkillId, RequiredLevel = ProficiencyLevel.Intermediate, IsMandatory = true });
+        db.StudentSkills.Add(new StudentSkill { StudentId = c1Id, SkillId = skill.SkillId, ProficiencyLevel = ProficiencyLevel.Proficient, YearsOfExperience = 2m });
+        db.StudentSkills.Add(new StudentSkill { StudentId = c2Id, SkillId = skill.SkillId, ProficiencyLevel = ProficiencyLevel.Intermediate, YearsOfExperience = 1m });
+        await db.SaveChangesAsync();
+
+        var invSvc = new ProjectInvitationService(db);
+        var projSvc = new ProjectService(db);
+        var recSvc = new ProjectRecommendationService(db);
+
+        // c2 applies before c1 is invited
+        var c2App = await projSvc.ApplyAsync(c2Id, projectId, new CreateProjectApplicationRequest("Interested"), CancellationToken.None);
+        // Invite c1 reserves the only open seat (1 member + 1 pending = 2 == maxTeamSize)
+        var inv1 = await invSvc.SendInvitationAsync(ownerId, projectId, new SendProjectInvitationRequest(c1Id));
+
+        // c1 cannot submit duplicate application while pending invitation exists
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            projSvc.ApplyAsync(c1Id, projectId, new CreateProjectApplicationRequest("Applying too"), CancellationToken.None));
+
+        // Reviewing c2's application as Accepted is blocked while c1 holds reserved seat
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            projSvc.ReviewApplicationAsync(ownerId, projectId, c2App.ApplicationId, new ReviewProjectApplicationRequest(ApplicationStatus.Accepted), CancellationToken.None));
+
+        // Shrinking MaxTeamSize below members + pending invitations is rejected
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            projSvc.UpdateProjectAsync(ownerId, projectId, new UpdateProjectRequest(null, null, null, 1), CancellationToken.None));
+
+        // Recommendations tag c1 as HasPendingInvitation=true when includeInvited=true, exclude when false
+        var recsWith = await recSvc.GetRecommendedCandidatesForProjectAsync(ownerId, projectId, includeInvited: true);
+        var c1Rec = Assert.Single(recsWith);
+        Assert.Equal(c1Id, c1Rec.StudentId);
+        Assert.True(c1Rec.HasPendingInvitation);
+        Assert.Equal(inv1.InvitationId, c1Rec.PendingInvitationId);
+
+        var recsWithout = await recSvc.GetRecommendedCandidatesForProjectAsync(ownerId, projectId, includeInvited: false);
+        Assert.Empty(recsWithout);
+
+        // Student->Project recommendations exclude projects that already sent a pending invite
+        var projRecs = await recSvc.GetRecommendedProjectsForStudentAsync(c1Id);
+        Assert.DoesNotContain(projRecs, p => p.ProjectId == projectId);
+
+        // Moving project out of Recruiting auto-cancels pending invitations
+        await projSvc.UpdateProjectAsync(ownerId, projectId, new UpdateProjectRequest(null, null, ProjectStatus.InProgress, null), CancellationToken.None);
+        var refreshedInv = await db.ProjectInvitations.FirstAsync(i => i.InvitationId == inv1.InvitationId);
+        Assert.Equal(InvitationStatus.Cancelled, refreshedInv.Status);
+
+        // Deleting project soft-deletes its invitations
+        await projSvc.DeleteProjectAsync(ownerId, projectId, CancellationToken.None);
+        Assert.Empty(await db.ProjectInvitations.Where(i => i.ProjectId == projectId).ToListAsync());
     }
 }

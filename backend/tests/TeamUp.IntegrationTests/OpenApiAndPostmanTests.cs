@@ -37,6 +37,10 @@ public sealed class OpenApiAndPostmanTests(TeamUpApiFactory factory) : IClassFix
         Assert.NotNull(paths);
         Assert.True(paths.Count > 10, "OpenAPI spec should expose multiple endpoint paths.");
         Assert.True(paths.ContainsKey("/api/v1/projects/{id}/recommendations"), "OpenAPI spec should expose candidate recommendations endpoint.");
+        Assert.True(paths.ContainsKey("/api/v1/invitations/mine"), "OpenAPI spec should expose incoming invitations endpoint.");
+        Assert.True(paths.ContainsKey("/api/v1/invitations/mine/pending-count"), "OpenAPI spec should expose pending invitations count endpoint.");
+        Assert.True(paths.ContainsKey("/api/v1/projects/{id}/invitations"), "OpenAPI spec should expose project invitations endpoint.");
+        Assert.True(paths.ContainsKey("/api/v1/projects/{id}/invitations/bulk"), "OpenAPI spec should expose bulk project invitations endpoint.");
 
         var proficiencyEnum = jsonDoc["components"]?["schemas"]?["ProficiencyLevel"]?["enum"]?.AsArray();
         Assert.NotNull(proficiencyEnum);
@@ -44,6 +48,16 @@ public sealed class OpenApiAndPostmanTests(TeamUpApiFactory factory) : IClassFix
         Assert.Equal(
             new[] { "Beginner", "Elementary", "Intermediate", "Proficient", "Advanced", "Expert" },
             exportedLevels);
+
+        var invitationStatusEnum = jsonDoc["components"]?["schemas"]?["InvitationStatus"]?["enum"]?.AsArray();
+        Assert.NotNull(invitationStatusEnum);
+        Assert.Equal(
+            new[] { "Pending", "Accepted", "Rejected", "Cancelled" },
+            invitationStatusEnum.Select(n => n?.ToString() ?? string.Empty).ToArray());
+
+        var notificationTypeEnum = jsonDoc["components"]?["schemas"]?["NotificationType"]?["enum"]?.AsArray();
+        Assert.NotNull(notificationTypeEnum);
+        Assert.Contains("ProjectInvitation", notificationTypeEnum.Select(n => n?.ToString() ?? string.Empty));
 
         // Export static openapi.json to temp output (unless TEAMUP_EXPORT_API_DOCS=1)
         var outputPath = Path.Combine(DocsApiRoot(), "openapi.json");
@@ -135,7 +149,15 @@ public sealed class OpenApiAndPostmanTests(TeamUpApiFactory factory) : IClassFix
                     CreateRequest("List Projects", "GET", "{{baseUrl}}/api/v1/projects"),
                     CreateRequest("Create Project", "POST", "{{baseUrl}}/api/v1/projects", "{\"title\":\"AI Drone Vision\",\"description\":\"Computer vision pipeline for drones\",\"maxTeamSize\":4}"),
                     CreateRequest("Upsert Required Skill", "PUT", "{{baseUrl}}/api/v1/projects/1/required-skills/1", "{\"requiredLevel\":\"Proficient\",\"isMandatory\":true,\"requiredYearsOfExperience\":2.0}"),
-                    CreateRequest("Get Candidate Recommendations", "GET", "{{baseUrl}}/api/v1/projects/1/recommendations?maxResults=10&minMatchPercentage=1"),
+                    CreateRequest("Get Candidate Recommendations", "GET", "{{baseUrl}}/api/v1/projects/1/recommendations?maxResults=10&minMatchPercentage=1&includeInvited=true"),
+                    CreateRequest("List Project Invitations", "GET", "{{baseUrl}}/api/v1/projects/1/invitations"),
+                    CreateRequest("Send Project Invitation", "POST", "{{baseUrl}}/api/v1/projects/1/invitations", "{\"studentId\":2,\"proposedRole\":\"Backend Engineer\",\"message\":\"We would love your skills on this squad.\"}"),
+                    CreateRequest("Bulk Send Project Invitations", "POST", "{{baseUrl}}/api/v1/projects/1/invitations/bulk", "{\"studentIds\":[2,3],\"proposedRole\":\"Contributor\",\"message\":\"Join our project sprint!\"}"),
+                    CreateRequest("Cancel Project Invitation", "DELETE", "{{baseUrl}}/api/v1/projects/1/invitations/1"),
+                    CreateRequest("Get My Incoming Invitations", "GET", "{{baseUrl}}/api/v1/invitations/mine?status=Pending"),
+                    CreateRequest("Get My Pending Invitations Count", "GET", "{{baseUrl}}/api/v1/invitations/mine/pending-count"),
+                    CreateRequest("Accept Project Invitation", "POST", "{{baseUrl}}/api/v1/invitations/1/accept"),
+                    CreateRequest("Reject Project Invitation", "POST", "{{baseUrl}}/api/v1/invitations/1/reject"),
                     CreateRequest("Apply for Project", "POST", "{{baseUrl}}/api/v1/projects/1/applications", "{\"message\":\"Excited to contribute to drone vision.\"}"),
                     CreateRequest("Create Task", "POST", "{{baseUrl}}/api/v1/projects/1/tasks", "{\"title\":\"Train YOLOv11 Model\",\"priority\":\"High\"}")
                 ]),

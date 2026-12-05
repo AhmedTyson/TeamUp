@@ -120,6 +120,7 @@ public sealed record ProjectSeedItem
     public List<ProjectMemberSeedItem> Members { get; init; } = [];
     public List<ProjectTaskSeedItem> Tasks { get; init; } = [];
     public List<ProjectApplicationSeedItem> Applications { get; init; } = [];
+    public List<ProjectInvitationSeedItem> Invitations { get; init; } = [];
 }
 
 public sealed record ProjectSkillSeedItem
@@ -151,6 +152,15 @@ public sealed record ProjectApplicationSeedItem
     public string StudentEmail { get; init; } = string.Empty;
     public string? Message { get; init; }
     public string Status { get; init; } = "Pending";
+}
+
+public sealed record ProjectInvitationSeedItem
+{
+    public string StudentEmail { get; init; } = string.Empty;
+    public string ProposedRole { get; init; } = "Member";
+    public string? Message { get; init; }
+    public string Status { get; init; } = "Pending";
+    public int ExpiresOffsetDays { get; init; } = 14;
 }
 
 public sealed record EventSeedItem

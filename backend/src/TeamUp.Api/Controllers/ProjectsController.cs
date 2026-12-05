@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using TeamUp.Api.Controllers.Common;
 using TeamUp.Application.Common;
 using TeamUp.Application.Projects;
@@ -147,10 +148,11 @@ public sealed class ProjectsController(
         [FromRoute] int id,
         [FromQuery] int maxResults = 10,
         [FromQuery] int minMatchPercentage = 1,
+        [FromQuery] bool includeInvited = true,
         CancellationToken ct = default)
     {
         var result = await recommendationService.GetRecommendedCandidatesForProjectAsync(
-            CurrentStudentId, id, maxResults, minMatchPercentage, ct);
+            CurrentStudentId, id, maxResults, minMatchPercentage, includeInvited, ct);
         return OkResponse(result);
     }
 
@@ -211,6 +213,7 @@ public sealed class ProjectsController(
     }
 
     [HttpPost("{id:int}/invitations")]
+    [EnableRateLimiting("invitations-policy")]
     [ProducesCreated<ProjectInvitationDto>]
     [ProducesNotFound, ProducesForbidden, ProducesConflict]
     public async Task<IActionResult> SendInvitation(
@@ -223,6 +226,7 @@ public sealed class ProjectsController(
     }
 
     [HttpPost("{id:int}/invitations/bulk")]
+    [EnableRateLimiting("invitations-policy")]
     [ProducesCreated<IReadOnlyList<ProjectInvitationDto>>]
     [ProducesNotFound, ProducesForbidden, ProducesConflict]
     public async Task<IActionResult> SendBulkInvitations(

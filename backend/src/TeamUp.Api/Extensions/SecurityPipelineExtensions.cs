@@ -182,9 +182,10 @@ public static class SecurityPipelineExtensions
         // STRIDE THR-S-02 / THR-D-01 / THR-I-01: global + tiered rate limiting using sanitized RemoteIpAddress ONLY.
         services.AddRateLimiter();
         services.AddOptions<RateLimiterOptions>()
-            .Configure<IOptions<RateLimitingOptions>>((options, rlOpt) =>
+            .Configure<IOptions<RateLimitingOptions>, IOptions<InvitationOptions>>((options, rlOpt, invOpt) =>
             {
                 var rateLimits = rlOpt.Value;
+                var invitationLimits = invOpt.Value;
                 var rateWindow = TimeSpan.FromSeconds(Math.Max(1, rateLimits.WindowSeconds));
 
                 options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -236,6 +237,15 @@ public static class SecurityPipelineExtensions
                         ? $"upload:user:{studentId}"
                         : $"upload:ip:{ResolveClientIp(httpContext)}";
                     return CreateFixedWindowPartition(partitionKey, Math.Max(1, rateLimits.UploadPermitLimit), rateWindow);
+                });
+
+                options.AddPolicy("invitations-policy", httpContext =>
+                {
+                    var studentId = httpContext.User.StudentId;
+                    var partitionKey = studentId > 0
+                        ? $"invite:user:{studentId}"
+                        : $"invite:ip:{ResolveClientIp(httpContext)}";
+                    return CreateFixedWindowPartition(partitionKey, Math.Max(1, invitationLimits.PermitLimitPerMinute), rateWindow);
                 });
             });
 

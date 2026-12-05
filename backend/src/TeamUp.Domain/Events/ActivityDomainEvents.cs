@@ -52,7 +52,16 @@ public sealed record ProjectInvitationSentDomainEvent(
     string ProjectTitle,
     int StudentId,
     int SenderId,
-    string SenderName) : DomainEventBase;
+    string SenderName,
+    string ProposedRole = "Member") : DomainEventBase;
+
+public sealed record ProjectInvitationsBulkSentDomainEvent(
+    int ProjectId,
+    string ProjectTitle,
+    int SenderId,
+    string SenderName,
+    string ProposedRole,
+    IReadOnlyList<int> StudentIds) : DomainEventBase;
 
 public sealed record ProjectInvitationRespondedDomainEvent(
     int InvitationId,
@@ -62,3 +71,11 @@ public sealed record ProjectInvitationRespondedDomainEvent(
     string StudentName,
     int SenderId,
     InvitationStatus Decision) : DomainEventBase;
+
+public sealed record ProjectInvitationCancelledDomainEvent(
+    int InvitationId,
+    int ProjectId,
+    string ProjectTitle,
+    int StudentId,
+    int SenderId,
+    string SenderName) : DomainEventBase;

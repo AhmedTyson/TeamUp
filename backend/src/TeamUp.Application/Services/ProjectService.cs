@@ -79,32 +79,70 @@ public sealed class ProjectService(IAppDbContext db, TimeProvider? timeProvider 
 
     public async Task<ProjectDetailDto> UpdateProjectAsync(int studentId, int projectId, UpdateProjectRequest request, CancellationToken ct)
     {
-        var project = await GetProjectEntityAsync(projectId, ct);
-        EnsureCreator(project, studentId);
-        if (request.Title is not null) project.Title = request.Title.Trim();
-        if (request.Description is not null) project.Description = request.Description.Trim();
-        if (request.MaxTeamSize.HasValue)
+        if (request.Status.HasValue && !Enum.IsDefined(request.Status.Value))
+            throw new BadRequestException("Invalid project status.");
+
+        await db.ExecuteInTransactionAsync(IsolationLevel.Serializable, async token =>
         {
-            var currentSize = await db.ProjectMembers.CountAsync(m => m.ProjectId == projectId, ct);
-            if (request.MaxTeamSize.Value < currentSize) throw new ConflictException("MaxTeamSize cannot be lower than the current team size.");
-            project.MaxTeamSize = request.MaxTeamSize.Value;
-        }
-        var previousStatus = project.Status;
-        if (request.Status.HasValue)
-        {
-            if (!Enum.IsDefined(request.Status.Value)) throw new BadRequestException("Invalid project status.");
-            project.Status = request.Status.Value;
-        }
-        if (project.Status == ProjectStatus.Completed && previousStatus != ProjectStatus.Completed)
-        {
-            var memberIds = await db.ProjectMembers.AsNoTracking()
-                .Where(m => m.ProjectId == projectId)
-                .Select(m => m.StudentId)
-                .ToListAsync(ct);
-            if (memberIds.Count > 0)
-                project.AddDomainEvent(new ProjectCompletedDomainEvent(project.ProjectId, project.Title, memberIds));
-        }
-        await db.SaveChangesAsync(ct);
+            var project = await LoadLockedProjectAsync(projectId, token);
+            EnsureCreator(project, studentId);
+
+            if (request.Title is not null) project.Title = request.Title.Trim();
+            if (request.Description is not null) project.Description = request.Description.Trim();
+
+            var now = _time.GetUtcNow().UtcDateTime;
+            var previousStatus = project.Status;
+            var targetStatus = request.Status ?? previousStatus;
+
+            if (request.Status.HasValue)
+                project.Status = targetStatus;
+
+            // Leaving Recruiting auto-cancels all open invitations so students aren't left with dead pending rows.
+            if (previousStatus == ProjectStatus.Recruiting && targetStatus != ProjectStatus.Recruiting)
+            {
+                var openInvites = await db.ProjectInvitations
+                    .Where(i => i.ProjectId == projectId && i.Status == InvitationStatus.Pending)
+                    .ToListAsync(token);
+                foreach (var invite in openInvites)
+                {
+                    invite.Status = InvitationStatus.Cancelled;
+                    invite.RespondedAt = now;
+                }
+            }
+
+            if (request.MaxTeamSize.HasValue)
+            {
+                var currentSize = await db.ProjectMembers.CountAsync(m => m.ProjectId == projectId, token);
+                if (request.MaxTeamSize.Value < currentSize)
+                    throw new ConflictException("MaxTeamSize cannot be lower than the current team size.");
+
+                if (targetStatus == ProjectStatus.Recruiting)
+                {
+                    var activePendingInvites = await db.ProjectInvitations.CountAsync(
+                        i => i.ProjectId == projectId
+                            && i.Status == InvitationStatus.Pending
+                            && (i.ExpiresAt == null || i.ExpiresAt > now),
+                        token);
+                    if (request.MaxTeamSize.Value < currentSize + activePendingInvites)
+                        throw new ConflictException($"MaxTeamSize cannot be lower than current members plus active pending invitations ({currentSize + activePendingInvites}). Cancel pending invitations first.");
+                }
+
+                project.MaxTeamSize = request.MaxTeamSize.Value;
+            }
+
+            if (project.Status == ProjectStatus.Completed && previousStatus != ProjectStatus.Completed)
+            {
+                var memberIds = await db.ProjectMembers.AsNoTracking()
+                    .Where(m => m.ProjectId == projectId)
+                    .Select(m => m.StudentId)
+                    .ToListAsync(token);
+                if (memberIds.Count > 0)
+                    project.AddDomainEvent(new ProjectCompletedDomainEvent(project.ProjectId, project.Title, memberIds));
+            }
+
+            await db.SaveChangesAsync(token);
+        }, ct);
+
         return await GetProjectAsync(projectId, ct);
     }
 
@@ -114,10 +152,20 @@ public sealed class ProjectService(IAppDbContext db, TimeProvider? timeProvider 
         EnsureCreator(project, studentId);
         await db.ExecuteInTransactionAsync(IsolationLevel.ReadCommitted, async token =>
         {
-            var trackedProject = await GetProjectEntityAsync(projectId, token);
+            var trackedProject = await LoadLockedProjectAsync(projectId, token);
             var now = _time.GetUtcNow().UtcDateTime;
             var tasks = await db.ProjectTasks.Where(t => t.ProjectId == projectId).ToListAsync(token);
             foreach (var task in tasks) task.DeletedAt = now;
+            var invitations = await db.ProjectInvitations.Where(i => i.ProjectId == projectId).ToListAsync(token);
+            foreach (var inv in invitations)
+            {
+                if (inv.Status == InvitationStatus.Pending)
+                {
+                    inv.Status = InvitationStatus.Cancelled;
+                    inv.RespondedAt = now;
+                }
+                inv.DeletedAt = now;
+            }
             trackedProject.DeletedAt = now;
             await db.SaveChangesAsync(token);
         }, ct);
@@ -220,6 +268,13 @@ public sealed class ProjectService(IAppDbContext db, TimeProvider? timeProvider 
         if (project.Status != ProjectStatus.Recruiting) throw new ConflictException("This project is not recruiting.");
         if (await db.ProjectApplications.AnyAsync(a => a.ProjectId == projectId && a.StudentId == studentId && a.Status == ApplicationStatus.Pending, ct))
             throw new ConflictException("You already have a pending application for this project.");
+        var now = _time.GetUtcNow().UtcDateTime;
+        if (await db.ProjectInvitations.AnyAsync(i =>
+            i.ProjectId == projectId
+            && i.StudentId == studentId
+            && i.Status == InvitationStatus.Pending
+            && (i.ExpiresAt == null || i.ExpiresAt > now), ct))
+            throw new ConflictException("You already have a pending invitation to this project. Accept it from your Invitations inbox.");
         if (request.Message?.Length > 500) throw new BadRequestException("Application message cannot exceed 500 characters.");
         var application = new ProjectApplication { ProjectId = projectId, StudentId = studentId, Message = string.IsNullOrWhiteSpace(request.Message) ? null : request.Message.Trim() };
         db.ProjectApplications.Add(application); await db.SaveChangesAsync(ct);
@@ -234,14 +289,7 @@ public sealed class ProjectService(IAppDbContext db, TimeProvider? timeProvider 
 
         return await db.ExecuteInTransactionAsync(IsolationLevel.Serializable, async token =>
         {
-            var project = db.Database.ProviderName?.Contains("SqlServer", StringComparison.OrdinalIgnoreCase) == true
-                ? await db.Projects
-                    .FromSql($"SELECT * FROM [Project] WITH (UPDLOCK, ROWLOCK) WHERE [ProjectId] = {projectId} AND [DeletedAt] IS NULL")
-                    .FirstOrDefaultAsync(token)
-                : await db.Projects.FirstOrDefaultAsync(p => p.ProjectId == projectId, token);
-
-            if (project is null)
-                throw new NotFoundException("Project not found.");
+            var project = await LoadLockedProjectAsync(projectId, token);
             EnsureCreator(project, studentId);
 
             var application = await db.ProjectApplications.Include(a => a.Student)
@@ -254,20 +302,51 @@ public sealed class ProjectService(IAppDbContext db, TimeProvider? timeProvider 
             {
                 if (project.Status != ProjectStatus.Recruiting)
                     throw new ConflictException("This project is not recruiting.");
+                var now = _time.GetUtcNow().UtcDateTime;
                 var memberCount = await db.ProjectMembers.CountAsync(m => m.ProjectId == projectId, token);
                 if (memberCount >= project.MaxTeamSize)
                     throw new ConflictException("The project has reached its maximum team size.");
+
+                var pendingInvites = await db.ProjectInvitations
+                    .Where(i => i.ProjectId == projectId && i.Status == InvitationStatus.Pending)
+                    .ToListAsync(token);
+                var ownPendingInvite = pendingInvites.FirstOrDefault(i => i.StudentId == application.StudentId);
+                var otherActivePendingCount = pendingInvites.Count(i =>
+                    i.StudentId != application.StudentId && (i.ExpiresAt == null || i.ExpiresAt > now));
+
+                if (memberCount + otherActivePendingCount >= project.MaxTeamSize)
+                    throw new ConflictException("No available seats remain when accounting for current members and pending invitations. Cancel a pending invitation first.");
+
                 var existingMembership = await db.ProjectMembers.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                     .FirstOrDefaultAsync(m => m.ProjectId == projectId && m.StudentId == application.StudentId, token);
                 if (existingMembership is not null && existingMembership.DeletedAt is null)
                     throw new ConflictException("Applicant is already a project member.");
+                var memberRole = ownPendingInvite is not null && !string.IsNullOrWhiteSpace(ownPendingInvite.ProposedRole)
+                    ? ownPendingInvite.ProposedRole.Trim()
+                    : "Member";
                 if (existingMembership is null)
-                    db.ProjectMembers.Add(new ProjectMember { ProjectId = projectId, StudentId = application.StudentId, Role = "Member" });
+                    db.ProjectMembers.Add(new ProjectMember { ProjectId = projectId, StudentId = application.StudentId, Role = memberRole, JoinedAt = now });
                 else
                 {
                     existingMembership.DeletedAt = null;
-                    existingMembership.Role = "Member";
-                    existingMembership.JoinedAt = _time.GetUtcNow().UtcDateTime;
+                    existingMembership.Role = memberRole;
+                    existingMembership.JoinedAt = now;
+                }
+
+                if (ownPendingInvite is not null)
+                {
+                    ownPendingInvite.Status = InvitationStatus.Accepted;
+                    ownPendingInvite.RespondedAt = now;
+                }
+
+                // If this acceptance fills the team, close any remaining pending (e.g. expired) invitation rows cleanly.
+                if (memberCount + 1 >= project.MaxTeamSize)
+                {
+                    foreach (var remaining in pendingInvites.Where(i => i.Status == InvitationStatus.Pending))
+                    {
+                        remaining.Status = InvitationStatus.Cancelled;
+                        remaining.RespondedAt = now;
+                    }
                 }
             }
 
@@ -378,6 +457,17 @@ public sealed class ProjectService(IAppDbContext db, TimeProvider? timeProvider 
     #endregion
 
     #region Helpers & Mapping
+
+    private async Task<Project> LoadLockedProjectAsync(int projectId, CancellationToken ct)
+    {
+        var project = db.Database.ProviderName?.Contains("SqlServer", StringComparison.OrdinalIgnoreCase) == true
+            ? await db.Projects
+                .FromSql($"SELECT * FROM [Project] WITH (UPDLOCK, ROWLOCK) WHERE [ProjectId] = {projectId} AND [DeletedAt] IS NULL")
+                .FirstOrDefaultAsync(ct)
+            : await db.Projects.FirstOrDefaultAsync(p => p.ProjectId == projectId, ct);
+
+        return project ?? throw new NotFoundException("Project not found.");
+    }
 
     private async Task<Project> GetProjectEntityAsync(int id, CancellationToken ct) => await db.Projects.FirstOrDefaultAsync(p => p.ProjectId == id, ct) ?? throw new NotFoundException("Project not found.");
     private async Task EnsureProjectExistsAsync(int id, CancellationToken ct) { if (!await db.Projects.AnyAsync(p => p.ProjectId == id, ct)) throw new NotFoundException("Project not found."); }

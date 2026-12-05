@@ -1768,33 +1768,6 @@ partial class _20261202235500_AddProjectInvitations
                 b.Navigation("Student");
             });
 
-        modelBuilder.Entity("TeamUp.Domain.Entities.ProjectInvitation", b =>
-            {
-                b.HasOne("TeamUp.Domain.Entities.Project", "Project")
-                    .WithMany()
-                    .HasForeignKey("ProjectId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
-                b.HasOne("TeamUp.Domain.Entities.Student", "Sender")
-                    .WithMany()
-                    .HasForeignKey("SenderId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
-                b.HasOne("TeamUp.Domain.Entities.Student", "Student")
-                    .WithMany()
-                    .HasForeignKey("StudentId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
-                b.Navigation("Project");
-
-                b.Navigation("Sender");
-
-                b.Navigation("Student");
-            });
-
         modelBuilder.Entity("TeamUp.Domain.Entities.ProjectRequiredSkill", b =>
             {
                 b.HasOne("TeamUp.Domain.Entities.Project", "Project")

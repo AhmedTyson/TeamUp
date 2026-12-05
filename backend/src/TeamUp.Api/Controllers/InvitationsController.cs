@@ -1,3 +1,6 @@
+// Date: 2026-12-02
+// Purpose: Authenticated student endpoints for viewing incoming project invitations, querying active pending count, and accepting or declining proposals.
+
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TeamUp.Api.Controllers.Common;
@@ -17,6 +20,14 @@ public sealed class InvitationsController(IProjectInvitationService invitationSe
         CancellationToken ct = default)
     {
         var result = await invitationService.GetMyInvitationsAsync(CurrentStudentId, status, ct);
+        return OkResponse(result);
+    }
+
+    [HttpGet("mine/pending-count")]
+    [ProducesOk<int>]
+    public async Task<IActionResult> GetMyPendingCount(CancellationToken ct = default)
+    {
+        var result = await invitationService.GetMyPendingCountAsync(CurrentStudentId, ct);
         return OkResponse(result);
     }
 

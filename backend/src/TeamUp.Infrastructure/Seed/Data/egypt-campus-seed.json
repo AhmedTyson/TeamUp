@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.01-6levels-v1",
+  "version": "2026.12.06-invitations-v1",
   "universities": [
     {
       "name": "Cairo University",
@@ -1769,6 +1769,10 @@
       ],
       "applications": [
         { "studentEmail": "karim.elbanna@hnu.edu.eg", "message": "Building Next.js transit cards at HNU — keen to integrate the Cairo commute API.", "status": "Pending" }
+      ],
+      "invitations": [
+        { "studentEmail": "karim@guc.edu.eg", "proposedRole": "Frontend Lead", "message": "Join us to architect the interactive Cairo Metro map views.", "status": "Accepted", "expiresOffsetDays": 14 },
+        { "studentEmail": "youssef@asu.edu.eg", "proposedRole": "Backend Engineer", "message": "We could use your PostgreSQL time-series expertise for crowding ingestion.", "status": "Pending", "expiresOffsetDays": 12 }
       ]
     },
     {
@@ -1816,7 +1820,11 @@
         { "title": "Benchmark hand-pose inference latency on browser WASM", "status": "Done", "priority": "High", "dueOffsetDays": -1, "assignedStudentEmail": "hana@alexu.edu.eg" },
         { "title": "Design high-contrast Arabic caption overlay for lecture halls", "status": "InProgress", "priority": "Medium", "dueOffsetDays": 7, "assignedStudentEmail": "malak.essam@nu.edu.eg" }
       ],
-      "applications": []
+      "applications": [],
+      "invitations": [
+        { "studentEmail": "salma@cu.edu.eg", "proposedRole": "CV Researcher", "message": "Your Python ML background matches our browser WASM gesture model.", "status": "Pending", "expiresOffsetDays": 14 },
+        { "studentEmail": "rana.sherif@bis.helwan.edu.eg", "proposedRole": "UI Designer", "message": "Would love feedback on the accessible Arabic caption overlay.", "status": "Rejected", "expiresOffsetDays": 14 }
+      ]
     },
     {
       "title": "Campus Solar Microgrid & Energy Audit Dashboard",
@@ -1856,7 +1864,11 @@
       "tasks": [
         { "title": "Train evapotranspiration irrigation threshold model", "status": "InProgress", "priority": "High", "dueOffsetDays": 5, "assignedStudentEmail": "mazen.tamer@kfs.edu.eg" }
       ],
-      "applications": []
+      "applications": [],
+      "invitations": [
+        { "studentEmail": "omar@capu.edu.eg", "proposedRole": "Cloud DevOps Engineer", "message": "Help us automate telemetry pipelines for Delta farms.", "status": "Pending", "expiresOffsetDays": 10 },
+        { "studentEmail": "habiba.magdy@bis.helwan.edu.eg", "proposedRole": "Field Outreach", "message": "Earlier cohort invitation rotated after milestone scope update.", "status": "Cancelled", "expiresOffsetDays": 14 }
+      ]
     },
     {
       "title": "Egyptian Bilingual RAG Research Assistant",
