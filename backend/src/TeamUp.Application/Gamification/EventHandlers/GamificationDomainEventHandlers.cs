@@ -140,6 +140,48 @@ public sealed class ApplicationReviewedDomainEventHandler(IAppDbContext db, Time
     }
 }
 
+public sealed class ProjectInvitationSentDomainEventHandler(IAppDbContext db, TimeProvider? timeProvider = null)
+    : IDomainEventHandler<ProjectInvitationSentDomainEvent>
+{
+    private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
+
+    public async Task HandleAsync(ProjectInvitationSentDomainEvent domainEvent, CancellationToken cancellationToken = default)
+    {
+        db.Notifications.Add(new Notification
+        {
+            StudentId = domainEvent.StudentId,
+            Title = "New Project Invitation",
+            Message = $"{domainEvent.SenderName} invited you to join project '{domainEvent.ProjectTitle}'.",
+            Type = NotificationType.ApplicationStatus,
+            IsRead = false,
+            CreatedAt = _time.GetUtcNow().UtcDateTime
+        });
+        await db.SaveChangesAsync(cancellationToken);
+    }
+}
+
+public sealed class ProjectInvitationRespondedDomainEventHandler(IAppDbContext db, TimeProvider? timeProvider = null)
+    : IDomainEventHandler<ProjectInvitationRespondedDomainEvent>
+{
+    private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
+
+    public async Task HandleAsync(ProjectInvitationRespondedDomainEvent domainEvent, CancellationToken cancellationToken = default)
+    {
+        var accepted = domainEvent.Decision == InvitationStatus.Accepted;
+        var actionWord = accepted ? "accepted" : "declined";
+        db.Notifications.Add(new Notification
+        {
+            StudentId = domainEvent.SenderId,
+            Title = accepted ? "Project Invitation Accepted" : "Project Invitation Declined",
+            Message = $"{domainEvent.StudentName} {actionWord} your invitation to join '{domainEvent.ProjectTitle}'.",
+            Type = NotificationType.ApplicationStatus,
+            IsRead = false,
+            CreatedAt = _time.GetUtcNow().UtcDateTime
+        });
+        await db.SaveChangesAsync(cancellationToken);
+    }
+}
+
 public sealed class WaitlistPromotedDomainEventHandler(
     IAppDbContext db,
     ITemplateRenderer? templateRenderer = null,

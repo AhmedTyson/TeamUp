@@ -131,3 +131,33 @@ public sealed class AssignTaskRequestValidator : AbstractValidator<AssignTaskReq
             .GreaterThan(0).WithMessage("A valid student ID is required for task assignment.");
     }
 }
+
+public sealed class SendProjectInvitationRequestValidator : AbstractValidator<SendProjectInvitationRequest>
+{
+    public SendProjectInvitationRequestValidator()
+    {
+        RuleFor(x => x.StudentId)
+            .GreaterThan(0).WithMessage("A valid student ID is required.");
+
+        RuleFor(x => x.Message)
+            .MaximumLength(500).WithMessage("Invitation message cannot exceed 500 characters.")
+            .When(x => x.Message is not null);
+    }
+}
+
+public sealed class BulkSendProjectInvitationRequestValidator : AbstractValidator<BulkSendProjectInvitationRequest>
+{
+    public BulkSendProjectInvitationRequestValidator()
+    {
+        RuleFor(x => x.StudentIds)
+            .NotEmpty().WithMessage("At least one student ID must be provided.")
+            .Must(ids => ids is not null && ids.Count <= 20).WithMessage("Cannot invite more than 20 students in a single request.");
+
+        RuleForEach(x => x.StudentIds)
+            .GreaterThan(0).WithMessage("Each student ID must be a positive integer.");
+
+        RuleFor(x => x.Message)
+            .MaximumLength(500).WithMessage("Invitation message cannot exceed 500 characters.")
+            .When(x => x.Message is not null);
+    }
+}

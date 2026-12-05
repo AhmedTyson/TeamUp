@@ -888,6 +888,64 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("TeamUp.Domain.Entities.ProjectInvitation", b =>
+            {
+                var invitationId = b.Property<int>("InvitationId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("int");
+
+                SqlServerPropertyBuilderExtensions.UseIdentityColumn(invitationId);
+
+                b.Property<DateTime>("CreatedAt")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("datetime2")
+                    .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                b.Property<DateTime?>("DeletedAt")
+                    .HasColumnType("datetime2");
+
+                b.Property<string>("Message")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<int>("ProjectId")
+                    .HasColumnType("int");
+
+                b.Property<DateTime?>("RespondedAt")
+                    .HasColumnType("datetime2");
+
+                b.Property<int>("SenderId")
+                    .HasColumnType("int");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(30)
+                    .IsUnicode(false)
+                    .HasColumnType("varchar(30)")
+                    .HasDefaultValue("Pending");
+
+                b.Property<int>("StudentId")
+                    .HasColumnType("int");
+
+                b.HasKey("InvitationId");
+
+                b.HasIndex("SenderId");
+
+                b.HasIndex("ProjectId", "Status", "CreatedAt");
+
+                b.HasIndex("ProjectId", "StudentId")
+                    .IsUnique()
+                    .HasFilter("[DeletedAt] IS NULL AND [Status] = 'Pending'");
+
+                b.HasIndex("StudentId", "Status", "CreatedAt");
+
+                b.ToTable("ProjectInvitation", t =>
+                    {
+                        t.HasCheckConstraint("CK_ProjectInvitation_Status", "[Status] IN ('Pending', 'Accepted', 'Rejected', 'Cancelled')");
+                    });
+            });
+
         modelBuilder.Entity("TeamUp.Domain.Entities.ProjectMember", b =>
             {
                 b.Property<int>("ProjectId")
@@ -1666,6 +1724,33 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Student");
             });
 
+        modelBuilder.Entity("TeamUp.Domain.Entities.ProjectInvitation", b =>
+            {
+                b.HasOne("TeamUp.Domain.Entities.Project", "Project")
+                    .WithMany()
+                    .HasForeignKey("ProjectId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeamUp.Domain.Entities.Student", "Sender")
+                    .WithMany()
+                    .HasForeignKey("SenderId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeamUp.Domain.Entities.Student", "Student")
+                    .WithMany()
+                    .HasForeignKey("StudentId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.Navigation("Project");
+
+                b.Navigation("Sender");
+
+                b.Navigation("Student");
+            });
+
         modelBuilder.Entity("TeamUp.Domain.Entities.ProjectMember", b =>
             {
                 b.HasOne("TeamUp.Domain.Entities.Project", "Project")
@@ -1681,6 +1766,33 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("Project");
+
+                b.Navigation("Student");
+            });
+
+        modelBuilder.Entity("TeamUp.Domain.Entities.ProjectInvitation", b =>
+            {
+                b.HasOne("TeamUp.Domain.Entities.Project", "Project")
+                    .WithMany()
+                    .HasForeignKey("ProjectId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeamUp.Domain.Entities.Student", "Sender")
+                    .WithMany()
+                    .HasForeignKey("SenderId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeamUp.Domain.Entities.Student", "Student")
+                    .WithMany()
+                    .HasForeignKey("StudentId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.Navigation("Project");
+
+                b.Navigation("Sender");
 
                 b.Navigation("Student");
             });

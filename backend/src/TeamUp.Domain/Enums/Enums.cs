@@ -19,6 +19,8 @@ public enum ProjectStatus { Recruiting, InProgress, Completed, Archived }
 
 public enum ApplicationStatus { Pending, Accepted, Rejected, Withdrawn }
 
+public enum InvitationStatus { Pending, Accepted, Rejected, Cancelled }
+
 public enum ProjectTaskStatus { Todo, InProgress, InReview, Done }
 
 public enum TaskPriority { Low, Medium, High, Urgent }

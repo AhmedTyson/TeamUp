@@ -22,6 +22,7 @@ public interface IAppDbContext
     DbSet<ProjectRequiredSkill> ProjectRequiredSkills { get; }
     DbSet<ProjectMember> ProjectMembers { get; }
     DbSet<ProjectApplication> ProjectApplications { get; }
+    DbSet<ProjectInvitation> ProjectInvitations { get; }
     DbSet<ProjectTask> ProjectTasks { get; }
 
     DbSet<Organization> Organizations { get; }

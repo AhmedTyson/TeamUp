@@ -45,3 +45,20 @@ public sealed record EventRegisteredDomainEvent(
     int StudentId,
     string EventTitle,
     RegistrationStatus Status) : DomainEventBase;
+
+public sealed record ProjectInvitationSentDomainEvent(
+    int InvitationId,
+    int ProjectId,
+    string ProjectTitle,
+    int StudentId,
+    int SenderId,
+    string SenderName) : DomainEventBase;
+
+public sealed record ProjectInvitationRespondedDomainEvent(
+    int InvitationId,
+    int ProjectId,
+    string ProjectTitle,
+    int StudentId,
+    string StudentName,
+    int SenderId,
+    InvitationStatus Decision) : DomainEventBase;

@@ -29,6 +29,7 @@ public class AppDbContext(
     public DbSet<ProjectRequiredSkill> ProjectRequiredSkills => Set<ProjectRequiredSkill>();
     public DbSet<ProjectMember> ProjectMembers => Set<ProjectMember>();
     public DbSet<ProjectApplication> ProjectApplications => Set<ProjectApplication>();
+    public DbSet<ProjectInvitation> ProjectInvitations => Set<ProjectInvitation>();
     public DbSet<ProjectTask> ProjectTasks => Set<ProjectTask>();
 
     public DbSet<Organization> Organizations => Set<Organization>();
