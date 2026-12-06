@@ -109,7 +109,7 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
   }, [queryClient]);
 
   const isTransientServerOrNetworkError = (err: unknown): boolean =>
-    err instanceof ApiClientError && (err.statusCode === 0 || err.statusCode >= 500);
+    err instanceof ApiClientError && (err.statusCode === 0 || err.statusCode === 429 || err.statusCode >= 500);
 
   const refreshSession = useCallback(async () => {
     const accessToken = tokenStorage.getAccessToken();

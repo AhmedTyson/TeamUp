@@ -45,7 +45,10 @@ export default defineConfig({
         Seed__Enabled: "true",
         Seed__AdminPassword: E2E_SEED_PASSWORD,
         RateLimiting__AuthPermitLimit: "100",
-        RateLimiting__AnonymousPermitLimit: "200",
+        RateLimiting__AnonymousPermitLimit: "400",
+        RateLimiting__AuthenticatedPermitLimit: "1000",
+        RateLimiting__DirectoryPermitLimit: "300",
+        RateLimiting__ExportPermitLimit: "100",
       },
     },
     {

@@ -1,0 +1,28 @@
+# Date: 2026-12-06
+# Purpose: Lightweight zero-DB /health/live ping keeping MonsterASP.NET IIS worker warm to prevent 20-minute idle cold starts.
+name: Keep-Alive API Ping
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/10 * * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keep-alive-ping
+  cancel-in-progress: true
+
+jobs:
+  ping:
+    name: Ping /health/live (zero DB)
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    continue-on-error: true
+    steps:
+      - name: Warm MonsterASP.NET IIS worker
+        run: |
+          code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 35 "https://teamup-api.runasp.net/health/live")
+          echo "GET /health/live -> HTTP ${code}"
+          test "${code}" -eq 200
