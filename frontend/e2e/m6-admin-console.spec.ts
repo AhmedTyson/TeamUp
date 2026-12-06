@@ -74,7 +74,9 @@ test.describe("M6 PlatformAdmin Upgraded Console E2E", () => {
 
     // 7. Archive / Restore with search & entity pills (/admin/restore)
     await page.goto("/admin/restore");
-    await expect(page.getByRole("heading", { name: /Archived Records/i })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /^Archived Records$/i, level: 1 }),
+    ).toBeVisible();
 
     // 8. Mobile Admin Overview check (390x844) — no horizontal overflow
     await page.setViewportSize({ width: 390, height: 844 });
