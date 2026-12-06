@@ -12,13 +12,29 @@ using TeamUp.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// SEC-02: Tight default request body cap (512 KB); multipart upload endpoints declare explicit [RequestSizeLimit(3 MB)].
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Limits.MaxRequestBodySize = 512 * 1024;
+});
+
 #region Configuration & Service Registration
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IRequestContext, HttpRequestContext>();
 builder.Services.AddScoped<IProfilePhotoStorage, LocalProfilePhotoStorage>();
+builder.Services.AddHsts(options =>
+{
+    options.Preload = false;
+    options.IncludeSubDomains = true;
+    options.MaxAge = TimeSpan.FromDays(365);
+});
 
-builder.Services.AddControllers(options => options.Filters.Add<ValidationFilter>())
+builder.Services.AddControllers(options =>
+    {
+        options.Filters.Add<ValidationFilter>();
+        options.Filters.Add<VerifiedEmailWriteFilter>();
+    })
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
@@ -70,8 +86,9 @@ app.UseStaticFiles(new StaticFileOptions
 app.UseCors("FrontendPolicy");
 app.UseAuthentication();
 app.UseAuthorization();
-app.UseOutputCache();
+// SEC-14: Enforce rate limiting BEFORE output cache so abusive traffic cannot bypass throttling on cached routes.
 app.UseRateLimiter();
+app.UseOutputCache();
 app.MapControllers();
 app.MapTeamUpHealthEndpoints();
 

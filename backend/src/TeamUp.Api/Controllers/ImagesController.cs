@@ -36,15 +36,26 @@ public sealed class ImagesController(IImageService imageService) : BaseApiContro
 
     [HttpGet("{id:guid}")]
     [AllowAnonymous]
-    [ResponseCache(Duration = 86400, Location = ResponseCacheLocation.Any)]
     [ProducesNotFound]
     public async Task<IActionResult> GetImage([FromRoute] Guid id, CancellationToken ct)
     {
+        var etag = $"\"img-{id:N}\"";
+        Response.Headers.ETag = etag;
+        Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+        Response.Headers["Cross-Origin-Resource-Policy"] = "cross-origin";
+
+        if (Request.Headers.IfNoneMatch.Any(tag =>
+            string.Equals(tag?.Trim(), etag, StringComparison.Ordinal)
+            || string.Equals(tag?.Trim(), $"W/{etag}", StringComparison.Ordinal)
+            || string.Equals(tag?.Trim(), "*", StringComparison.Ordinal)))
+        {
+            return StatusCode(StatusCodes.Status304NotModified);
+        }
+
         var image = await imageService.GetImageAsync(id, ct);
         if (image is null)
             return NotFound();
 
-        Response.Headers["Cross-Origin-Resource-Policy"] = "cross-origin";
         return File(image.Content, image.ContentType);
     }
 }

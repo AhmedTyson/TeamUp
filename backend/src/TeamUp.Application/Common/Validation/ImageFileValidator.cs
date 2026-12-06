@@ -48,7 +48,80 @@ public static class ImageFileValidator
         if (!TryValidateImagePayload(payload, out var extension, out var contentType))
             throw new BadRequestException("Only valid JPEG, PNG, or WebP images up to 2 MB are supported.");
 
+        // SEC-18: Strip EXIF/GPS (APP1) and comment (COM) metadata segments from real JPEG uploads in pure .NET.
+        if (extension == ".jpg")
+            payload = StripJpegMetadata(payload);
+
         return new ValidatedImagePayload(payload, extension, contentType);
+    }
+
+    /// <summary>
+    /// Removes JPEG APP1 (0xFFE1: EXIF/GPS/XMP) and COM (0xFFFE) segments without re-encoding pixels.
+    /// Falls back safely to the original buffer if the JPEG is a minimal synthetic header or truncated before SOS.
+    /// </summary>
+    public static byte[] StripJpegMetadata(byte[] jpeg)
+    {
+        if (jpeg.Length < 4 || jpeg[0] != 0xFF || jpeg[1] != 0xD8)
+            return jpeg;
+
+        var strippedAny = false;
+        using var output = new MemoryStream(jpeg.Length);
+        output.WriteByte(0xFF);
+        output.WriteByte(0xD8);
+
+        var pos = 2;
+        while (pos + 1 < jpeg.Length)
+        {
+            if (jpeg[pos] != 0xFF)
+                return jpeg;
+
+            while (pos < jpeg.Length && jpeg[pos] == 0xFF)
+                pos++;
+            if (pos >= jpeg.Length)
+                return jpeg;
+
+            var marker = jpeg[pos++];
+            // SOS (0xDA) or EOI (0xD9): copy rest of image stream verbatim.
+            if (marker is 0xDA or 0xD9)
+            {
+                output.WriteByte(0xFF);
+                output.WriteByte(marker);
+                if (pos < jpeg.Length)
+                    output.Write(jpeg, pos, jpeg.Length - pos);
+                return strippedAny ? output.ToArray() : jpeg;
+            }
+
+            // Standalone markers without payload length (RST0-RST7, TEM).
+            if (marker is >= 0xD0 and <= 0xD7 or 0x01)
+            {
+                output.WriteByte(0xFF);
+                output.WriteByte(marker);
+                continue;
+            }
+
+            if (pos + 1 >= jpeg.Length)
+                return jpeg;
+
+            var segmentLength = (jpeg[pos] << 8) | jpeg[pos + 1];
+            if (segmentLength < 2 || pos + segmentLength > jpeg.Length)
+                return jpeg;
+
+            // Drop APP1 (EXIF/GPS/XMP) and COM (comments); preserve all other segments (JFIF, ICC, SOF, DQT, DHT).
+            if (marker is 0xE1 or 0xFE)
+            {
+                strippedAny = true;
+            }
+            else
+            {
+                output.WriteByte(0xFF);
+                output.WriteByte(marker);
+                output.Write(jpeg, pos, segmentLength);
+            }
+
+            pos += segmentLength;
+        }
+
+        return strippedAny ? output.ToArray() : jpeg;
     }
 
     public static bool TryValidateImagePayload(

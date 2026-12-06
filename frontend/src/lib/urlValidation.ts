@@ -23,12 +23,20 @@ export function isSafeHttpUrl(value: string | null | undefined): boolean {
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       return false;
     }
+    if (parsed.username || parsed.password) {
+      return false;
+    }
     const hostname = parsed.hostname.toLowerCase().replace(/\.+$/, "");
     if (
       !hostname ||
       BLOCKED_HOSTNAMES.has(hostname) ||
       hostname.endsWith(".local") ||
-      hostname.endsWith(".localhost")
+      hostname.endsWith(".localhost") ||
+      /^10\./.test(hostname) ||
+      /^127\./.test(hostname) ||
+      /^169\.254\./.test(hostname) ||
+      /^192\.168\./.test(hostname) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(hostname)
     ) {
       return false;
     }
@@ -36,6 +44,25 @@ export function isSafeHttpUrl(value: string | null | undefined): boolean {
   } catch {
     return false;
   }
+}
+
+/** Validates same-origin post-login redirect paths to prevent open-redirect attacks (//evil.com, /\evil.com, javascript:). */
+export function isSafeInternalRedirect(target: string | null | undefined): target is string {
+  if (!target) {
+    return false;
+  }
+  const trimmed = target.trim();
+  if (
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.includes("\\") ||
+    trimmed.includes("://") ||
+    /[\x00-\x1f\x7f]/.test(trimmed) ||
+    trimmed.startsWith("/auth")
+  ) {
+    return false;
+  }
+  return true;
 }
 
 export function isSafeAssetOrHttpUrl(value: string | null | undefined): boolean {

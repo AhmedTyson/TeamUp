@@ -15,6 +15,9 @@ public static partial class DatabaseStartupExtensions
 {
     [LoggerMessage(Level = LogLevel.Warning, Message = "Default cover seeding skipped; SeedImages disk fallback will serve default covers.")]
     private static partial void LogDefaultCoverSeedingSkipped(ILogger logger, Exception ex);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Database:AutoMigrate is enabled in Production. Applying pending EF Core migrations at startup; prefer running idempotent SQL scripts in CI for multi-instance topologies (set Database:BlockProductionAutoMigrate=true to disallow).")]
+    private static partial void LogProductionAutoMigrateWarning(ILogger logger);
     extension(WebApplication app)
     {
         public async Task InitializeTeamUpDatabaseAsync()
@@ -34,6 +37,15 @@ public static partial class DatabaseStartupExtensions
                 }
                 else
                 {
+                    if (app.Environment.IsProduction() && autoMigrate)
+                    {
+                        if (app.Configuration.GetValue("Database:BlockProductionAutoMigrate", false))
+                        {
+                            throw new InvalidOperationException(
+                                "CRITICAL: Database:AutoMigrate is blocked in Production because Database:BlockProductionAutoMigrate is true.");
+                        }
+                        LogProductionAutoMigrateWarning(app.Logger);
+                    }
                     await db.Database.MigrateAsync();
                 }
 

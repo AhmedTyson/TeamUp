@@ -31,7 +31,14 @@ public sealed partial class GlobalExceptionHandler(ILogger<GlobalExceptionHandle
             UnauthorizedException unauth => (StatusCodes.Status401Unauthorized, unauth.Message, null),
             ForbiddenException forbidden => (StatusCodes.Status403Forbidden, forbidden.Message, null),
             BadRequestException badReq => (StatusCodes.Status400BadRequest, badReq.Message, null),
-            ArgumentException argEx => (StatusCodes.Status400BadRequest, argEx.Message, null),
+            BadHttpRequestException httpEx => (
+                httpEx.StatusCode,
+                httpEx.StatusCode == StatusCodes.Status413PayloadTooLarge
+                    ? "Request payload exceeds the maximum allowed size."
+                    : "The request could not be processed.",
+                null),
+            // SEC-16: Never leak internal parameter names or framework details from generic ArgumentException.
+            ArgumentException => (StatusCodes.Status400BadRequest, "The request contained an invalid argument.", null),
             DbUpdateConcurrencyException => (StatusCodes.Status409Conflict, "The record was modified concurrently by another request. Please refresh and try again.", null),
             DbUpdateException dbEx when IsUniqueConstraintViolation(dbEx) =>
                 (StatusCodes.Status409Conflict, "A conflicting unique record already exists in the database.", null),

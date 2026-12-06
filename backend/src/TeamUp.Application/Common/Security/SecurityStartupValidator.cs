@@ -17,7 +17,8 @@ public sealed record SecurityStartupSettings(
     string? EmailProvider,
     string? DatabaseProvider,
     string? ConnectionString,
-    string? EmailSmtpHost = null);
+    string? EmailSmtpHost = null,
+    bool EmailUseSsl = true);
 
 public static class SecurityStartupValidator
 {
@@ -35,9 +36,14 @@ public static class SecurityStartupValidator
             "placeholder",
             "your-secret",
             "default-secret",
-            "supersecretkey"
+            "supersecretkey",
+            "REPLACE_WITH",
+            "CHANGE_THIS",
+            "TODO"
         ],
         StringComparison.OrdinalIgnoreCase);
+
+    private const int MinimumDistinctKeyChars = 10;
 
     // Passwords that were published in repository docs/examples; never acceptable outside Development.
     private static readonly FrozenSet<string> PubliclyKnownSeedPasswords = new[]
@@ -94,6 +100,12 @@ public static class SecurityStartupValidator
             throw new InvalidOperationException(
                 "CRITICAL: A secure, unique Jwt:Key must be configured outside Development. Default/fallback keys are forbidden.");
         }
+
+        if (!settings.IsDevelopment && settings.JwtKey.Distinct().Count() < MinimumDistinctKeyChars)
+        {
+            throw new InvalidOperationException(
+                $"CRITICAL: Jwt:Key lacks sufficient entropy outside Development (requires at least {MinimumDistinctKeyChars} distinct characters).");
+        }
     }
 
     private static void ValidateProductionEmailSettings(SecurityStartupSettings settings)
@@ -104,12 +116,19 @@ public static class SecurityStartupValidator
                 "CRITICAL: InMemory email provider is forbidden in Production (STRIDE THR-S-03). Configure Email:Provider=Smtp.");
         }
 
-        if ((string.IsNullOrWhiteSpace(settings.EmailProvider)
-                || settings.EmailProvider.Equals("Smtp", StringComparison.OrdinalIgnoreCase))
-            && string.IsNullOrWhiteSpace(settings.EmailSmtpHost))
+        var isSmtp = string.IsNullOrWhiteSpace(settings.EmailProvider)
+            || settings.EmailProvider.Equals("Smtp", StringComparison.OrdinalIgnoreCase);
+
+        if (isSmtp && string.IsNullOrWhiteSpace(settings.EmailSmtpHost))
         {
             throw new InvalidOperationException(
                 "CRITICAL: Email:SmtpHost must be configured when Email:Provider=Smtp in Production (STRIDE THR-S-03).");
+        }
+
+        if (isSmtp && !settings.EmailUseSsl)
+        {
+            throw new InvalidOperationException(
+                "CRITICAL: Email:UseSsl must be true when Email:Provider=Smtp in Production (STRIDE THR-I-03).");
         }
     }
 

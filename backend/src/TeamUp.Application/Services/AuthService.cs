@@ -201,6 +201,12 @@ public sealed partial class AuthService(
             throw new UnauthorizedException("Invalid email or password.");
         }
 
+        if (result == PasswordVerificationResult.SuccessRehashNeeded)
+        {
+            // SEC-12: Transparently upgrade password hashes when ASP.NET Identity iteration count increases.
+            student.PasswordHash = hasher.HashPassword(student, req.Password);
+        }
+
         student.FailedLoginCount = 0;
         student.LockoutEndUtc = null;
 
@@ -260,7 +266,12 @@ public sealed partial class AuthService(
 
         if (student is null)
         {
-            await HandlePossibleRefreshReuseAsync(hashedToken, ct);
+            var wasRotated = await HandlePossibleRefreshReuseAsync(hashedToken, ct);
+            if (wasRotated)
+            {
+                throw new UnauthorizedException(
+                    "Your session expired or was signed in from another device. Please sign in again.");
+            }
             throw new UnauthorizedException("Invalid or expired refresh token.");
         }
 
@@ -308,14 +319,14 @@ public sealed partial class AuthService(
     /// A token that is no longer current but equals the previous generation was already rotated. Outside the short
     /// race grace window that means a stale copy is being replayed, so the whole session is revoked (RFC 6819 5.2.2.3).
     /// </summary>
-    private async Task HandlePossibleRefreshReuseAsync(string hashedToken, CancellationToken ct)
+    private async Task<bool> HandlePossibleRefreshReuseAsync(string hashedToken, CancellationToken ct)
     {
         var victim = await db.Students.FirstOrDefaultAsync(s => s.PreviousRefreshToken == hashedToken, ct);
         if (victim is null || victim.PreviousRefreshTokenRotatedAt is null)
-            return;
+            return false;
 
         if (_time.GetUtcNow().UtcDateTime - victim.PreviousRefreshTokenRotatedAt.Value <= RefreshReuseGrace)
-            return;
+            return true;
 
         LogRefreshTokenReuseDetected(logger, victim.StudentId);
         victim.RefreshToken = null;
@@ -325,6 +336,7 @@ public sealed partial class AuthService(
         victim.SecurityStamp = Guid.NewGuid();
         await db.SaveChangesAsync(ct);
         stampValidator.Invalidate(victim.StudentId);
+        return true;
     }
 
     public async Task LogoutAsync(int studentId, CancellationToken ct = default)
@@ -368,7 +380,7 @@ public sealed partial class AuthService(
     {
         var email = req.Email.Trim().ToLowerInvariant();
         var student = await db.Students.FirstOrDefaultAsync(s => s.Email == email, ct)
-            ?? throw new UnauthorizedException("Invalid email or reset token.");
+            ?? throw new UnauthorizedException("Invalid or expired password reset token.");
 
         var incomingHash = jwt.HashToken(req.Token.Trim());
 
@@ -441,9 +453,7 @@ public sealed partial class AuthService(
         var student = await db.Students.FirstOrDefaultAsync(s => s.Email == email, ct)
             ?? throw new UnauthorizedException("Invalid or expired email verification link.");
 
-        if (student.IsEmailVerified)
-            return;
-
+        // SEC-06: Validate token BEFORE revealing whether an account is already verified (prevents email enumeration).
         var incomingHash = jwt.HashToken(req.Token.Trim());
         var utcNow = _time.GetUtcNow().UtcDateTime;
 
@@ -456,6 +466,9 @@ public sealed partial class AuthService(
         {
             throw new UnauthorizedException("Invalid or expired email verification link.");
         }
+
+        if (student.IsEmailVerified)
+            return;
 
         student.EmailVerifiedAtUtc = utcNow;
         student.EmailVerificationToken = null;

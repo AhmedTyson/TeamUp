@@ -6,7 +6,10 @@ import { lazy } from "react";
 import type { RouteObject } from "react-router-dom";
 import { USER_ROLES } from "@/api";
 import { ProtectedRoute, RoleGuard } from "@/features/auth";
-import { HomePage } from "@/pages/HomePage";
+
+const HomePage = lazy(() =>
+  import("@/pages/HomePage").then((m) => ({ default: m.HomePage })),
+);
 
 const ProposedHeroDemo = lazy(() =>
   import("@/components/home/ProposedHeroDemo").then((m) => ({ default: m.ProposedHeroDemo })),
@@ -68,10 +71,14 @@ export const communityRoutes: RouteObject[] = [
     index: true,
     element: <HomePage />,
   },
-  {
-    path: "demo/hero",
-    element: <ProposedHeroDemo />,
-  },
+  ...(import.meta.env.DEV
+    ? [
+        {
+          path: "demo/hero",
+          element: <ProposedHeroDemo />,
+        },
+      ]
+    : []),
   {
     path: "privacy",
     element: <PrivacyPolicyPage />,

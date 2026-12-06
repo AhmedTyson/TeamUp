@@ -98,3 +98,14 @@ public sealed class RateLimitingOptions
     [Range(1, 3600)]
     public int WindowSeconds { get; set; } = 60;
 }
+
+public sealed class SecurityPolicyOptions
+{
+    public const string SectionName = "Security";
+
+    /// <summary>
+    /// SEC-11: When true, authenticated non-admin accounts must verify their email before performing mutating API calls.
+    /// Defaults to false for seamless local development and E2E fixtures; enable in production configuration.
+    /// </summary>
+    public bool RequireVerifiedEmailForWrites { get; set; }
+}

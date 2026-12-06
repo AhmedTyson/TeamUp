@@ -9,6 +9,7 @@ using TeamUp.Application.Common.Images;
 using TeamUp.Application.Common.Interfaces;
 using TeamUp.Application.Common.Validation;
 using TeamUp.Domain.Entities;
+using TeamUp.Domain.Enums;
 
 namespace TeamUp.Application.Services;
 
@@ -24,15 +25,39 @@ public sealed record StoredImageContent(byte[] Content, string ContentType);
 
 public sealed class ImageService(IAppDbContext db, TimeProvider? timeProvider = null) : IImageService
 {
+    public const int MaxImagesPerStudent = 20;
+    public const long MaxTotalBytesPerStudent = 25L * 1024 * 1024;
+    private const int MaxImagesPerAdmin = 200;
+    private const long MaxTotalBytesPerAdmin = 250L * 1024 * 1024;
+
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
     public async Task<StoredImageDto> SaveImageAsync(int studentId, Stream content, long contentLength, CancellationToken ct = default)
     {
         var validated = await ImageFileValidator.ReadAndValidateImageAsync(content, contentLength, "Image", ct);
 
-        var studentExists = await db.Students.AnyAsync(s => s.StudentId == studentId, ct);
-        if (!studentExists)
-            throw new NotFoundException($"Student with ID {studentId} was not found.");
+        var uploaderRole = await db.Students.AsNoTracking()
+            .Where(s => s.StudentId == studentId)
+            .Select(s => (UserRole?)s.Role)
+            .FirstOrDefaultAsync(ct)
+            ?? throw new NotFoundException($"Student with ID {studentId} was not found.");
+
+        // SEC-04: Enforce per-account database storage quota so uploads cannot exhaust SQL Server disk/RAM.
+        var maxCount = uploaderRole == UserRole.PlatformAdmin ? MaxImagesPerAdmin : MaxImagesPerStudent;
+        var maxBytes = uploaderRole == UserRole.PlatformAdmin ? MaxTotalBytesPerAdmin : MaxTotalBytesPerStudent;
+        var usage = await db.StoredImages.AsNoTracking()
+            .Where(x => x.UploadedByStudentId == studentId)
+            .GroupBy(_ => 1)
+            .Select(g => new { Count = g.Count(), TotalBytes = g.Sum(x => x.SizeBytes) })
+            .FirstOrDefaultAsync(ct);
+
+        var currentCount = usage?.Count ?? 0;
+        var currentBytes = usage?.TotalBytes ?? 0L;
+        if (currentCount >= maxCount || currentBytes + validated.Bytes.LongLength > maxBytes)
+        {
+            throw new BadRequestException(
+                $"Image upload quota exceeded (limit: {maxCount} images / {maxBytes / (1024 * 1024)} MB per account).");
+        }
 
         var now = _time.GetUtcNow();
         var image = new StoredImage

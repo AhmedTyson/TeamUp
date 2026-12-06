@@ -64,6 +64,9 @@ export { EmptyState } from "./EmptyState";
 export type { EmptyStateProps } from "./EmptyState";
 
 export { Skeleton, SkeletonCard } from "./Skeleton";
+export { PageSkeleton } from "./PageSkeleton";
+export { ErrorBoundary } from "./ErrorBoundary";
+export type { ErrorBoundaryProps } from "./ErrorBoundary";
 
 export { ErrorBanner, ForbiddenBanner } from "./ErrorBanner";
 export type { ErrorBannerProps, ErrorBannerVariant } from "./ErrorBanner";

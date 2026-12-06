@@ -4,12 +4,15 @@
  */
 import { AppProviders } from "@/app/providers";
 import { AppRouter } from "@/app/router";
+import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 
 export function App() {
   return (
-    <AppProviders>
-      <AppRouter />
-    </AppProviders>
+    <ErrorBoundary variant="root">
+      <AppProviders>
+        <AppRouter />
+      </AppProviders>
+    </ErrorBoundary>
   );
 }
 

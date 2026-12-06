@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { ApiClientError } from "@/api";
 import { Button, ErrorBanner, Input } from "@/components/ui";
 import { mapApiErrorsToForm } from "@/lib/formErrors";
+import { isSafeInternalRedirect } from "@/lib/urlValidation";
 import { AuthSplitLayout } from "../components/AuthSplitLayout";
 import { useAuth } from "../AuthContext";
 import { loginSchema, type LoginFormValues } from "../schemas/authSchemas";
@@ -75,13 +76,10 @@ export function LoginPage() {
       const queryRedirect = searchParams.get("redirect");
       const fromPath = state?.from?.pathname;
       const fromSearch = state?.from?.search ?? "";
-      const isSafeRelative = (target: string | null | undefined): target is string =>
-        Boolean(target && target.startsWith("/") && !target.startsWith("//") && !target.startsWith("/auth"));
-
       const stateTarget = fromPath ? `${fromPath}${fromSearch}` : null;
-      const safeRedirect = isSafeRelative(stateTarget)
+      const safeRedirect = isSafeInternalRedirect(stateTarget)
         ? stateTarget
-        : isSafeRelative(queryRedirect)
+        : isSafeInternalRedirect(queryRedirect)
           ? queryRedirect
           : "/projects";
 

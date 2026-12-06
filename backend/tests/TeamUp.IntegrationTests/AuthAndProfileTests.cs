@@ -430,7 +430,7 @@ public class AuthAndProfileTests(TeamUpApiFactory factory) : IClassFixture<TeamU
 
             var profile = await GetDataAsync<StudentProfileDto>(uploadRes);
             Assert.NotNull(profile.PhotoUrl);
-            Assert.Matches($"^/images/people/student-{auth.Student.StudentId}-[a-f0-9]{{32}}\\.png$", profile.PhotoUrl);
+            Assert.Matches("^/api/v1/images/[0-9a-f-]{36}$", profile.PhotoUrl);
             uploadedPhotoUrl = profile.PhotoUrl;
 
             // Public static serving verification (unauthenticated)

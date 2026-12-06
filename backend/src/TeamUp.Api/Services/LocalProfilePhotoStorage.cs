@@ -1,14 +1,12 @@
-// Date: 2026-11-22
-// Purpose: Stores validated student profile portraits in public wwwroot/images/people and rejects non-image uploads via magic bytes.
+// Date: 2026-12-06
+// Purpose: Persists validated student profile portraits in SQL Server StoredImage rows (via IImageService) so avatars survive MonsterASP.NET WebDeploy redeploys without external S3 storage (PDF-19).
 
-using Microsoft.AspNetCore.Hosting;
-using TeamUp.Application.Common.Exceptions;
 using TeamUp.Application.Common.Interfaces;
-using TeamUp.Application.Common.Validation;
+using TeamUp.Application.Services;
 
 namespace TeamUp.Api.Services;
 
-public sealed class LocalProfilePhotoStorage(IWebHostEnvironment env) : IProfilePhotoStorage
+public sealed class LocalProfilePhotoStorage(IImageService imageService) : IProfilePhotoStorage
 {
     public async Task<string> SaveProfilePhotoAsync(
         int studentId,
@@ -16,26 +14,7 @@ public sealed class LocalProfilePhotoStorage(IWebHostEnvironment env) : IProfile
         long contentLength,
         CancellationToken ct = default)
     {
-        var validated = await ImageFileValidator.ReadAndValidateImageAsync(content, contentLength, "Profile photo", ct);
-
-        var webRoot = string.IsNullOrWhiteSpace(env.WebRootPath)
-            ? Path.Combine(env.ContentRootPath, "wwwroot")
-            : env.WebRootPath;
-
-        var peopleDir = Path.Combine(webRoot, "images", "people");
-        var peopleDirFull = Path.GetFullPath(peopleDir);
-        Directory.CreateDirectory(peopleDirFull);
-
-        var fileName = $"student-{studentId}-{Guid.NewGuid():N}{validated.Extension}";
-        var fullPath = Path.GetFullPath(Path.Combine(peopleDirFull, fileName));
-        if (!fullPath.StartsWith(peopleDirFull + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            throw new BadRequestException("Invalid target photo path.");
-
-        await using (var fs = new FileStream(fullPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-        {
-            await fs.WriteAsync(validated.Bytes, ct);
-        }
-
-        return $"/images/people/{fileName}";
+        var saved = await imageService.SaveImageAsync(studentId, content, contentLength, ct);
+        return saved.Url;
     }
 }

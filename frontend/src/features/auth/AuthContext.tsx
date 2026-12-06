@@ -9,6 +9,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -53,6 +54,10 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
+  const locationRef = useRef(location);
+  useEffect(() => {
+    locationRef.current = location;
+  }, [location]);
 
   const hasInitialUserOverride = initialUser !== undefined;
   const [user, setUser] = useState<AuthStudentSummary | null>(initialUser ?? null);
@@ -78,6 +83,24 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
 
   const clearLocalSession = useCallback(() => {
     tokenStorage.clear();
+    // Purge per-student cached event passes and organization application badges on sign-out.
+    try {
+      const storage = typeof window !== "undefined" ? window.localStorage : null;
+      if (storage) {
+        const keysToRemove: string[] = [];
+        for (let i = 0; i < storage.length; i += 1) {
+          const key = storage.key(i);
+          if (key && (key.startsWith("teamup.eventReg.") || key.startsWith("teamup.orgApp."))) {
+            keysToRemove.push(key);
+          }
+        }
+        for (const key of keysToRemove) {
+          storage.removeItem(key);
+        }
+      }
+    } catch {
+      // Ignore storage access failures in restricted browser modes.
+    }
     setUser(null);
     setClaims(null);
     queryClient.clear();
@@ -152,7 +175,7 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
     };
   }, [clearLocalSession, hasInitialUserOverride, queryClient]);
 
-  // Keep decoded JWT claims & redirect behavior synced with Axios silent refresh events
+  // Keep decoded JWT claims & redirect behavior synced with Axios silent refresh events and sibling browser tabs.
   useEffect(() => {
     const unsubRefresh = authClientEvents.onTokensRefreshed((newAccessToken) => {
       setClaims(decodeJwtPayload(newAccessToken));
@@ -160,19 +183,42 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
 
     const unsubExpired = authClientEvents.onSessionExpired(() => {
       clearLocalSession();
-      if (!location.pathname.startsWith("/auth/")) {
+      const current = locationRef.current;
+      if (!current.pathname.startsWith("/auth/")) {
         void navigate("/auth/login?reason=session_expired", {
           replace: true,
-          state: { from: location },
+          state: { from: current },
         });
       }
     });
 
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === "teamup.accessToken") {
+        if (!event.newValue) {
+          setUser(null);
+          setClaims(null);
+          queryClient.clear();
+          const current = locationRef.current;
+          if (!current.pathname.startsWith("/auth/")) {
+            void navigate("/auth/login", { replace: true });
+          }
+        } else {
+          setClaims(decodeJwtPayload(event.newValue));
+        }
+      } else if (event.key === null) {
+        setUser(null);
+        setClaims(null);
+        queryClient.clear();
+      }
+    };
+
+    window.addEventListener("storage", handleStorage);
     return () => {
       unsubRefresh();
       unsubExpired();
+      window.removeEventListener("storage", handleStorage);
     };
-  }, [clearLocalSession, location, navigate]);
+  }, [clearLocalSession, navigate, queryClient]);
 
   const login = useCallback(
     async (payload: LoginPayload): Promise<AuthResult> => {

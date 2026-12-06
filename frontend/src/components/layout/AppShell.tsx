@@ -4,6 +4,7 @@
  */
 import type { ReactNode } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
+import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { CommandPalette } from "./CommandPalette";
 import { Navbar, type NavbarProps } from "./Navbar";
 
@@ -29,7 +30,9 @@ export function AppShell({ xpChipSlot, notificationSlot, children }: AppShellPro
 
       {isLandingPage ? (
         <main id="main-content" className="w-full flex-1">
-          {children ?? <Outlet />}
+          <ErrorBoundary variant="route" resetKey={location.pathname}>
+            {children ?? <Outlet />}
+          </ErrorBoundary>
         </main>
       ) : (
         <>
@@ -37,7 +40,9 @@ export function AppShell({ xpChipSlot, notificationSlot, children }: AppShellPro
             id="main-content"
             className="mx-auto w-full max-w-6xl flex-1 px-3.5 pb-[calc(2.5rem+env(safe-area-inset-bottom))] pt-[calc(5.5rem+env(safe-area-inset-top))] sm:px-6 sm:pt-[calc(6.75rem+env(safe-area-inset-top))]"
           >
-            {children ?? <Outlet />}
+            <ErrorBoundary variant="route" resetKey={location.pathname}>
+              {children ?? <Outlet />}
+            </ErrorBoundary>
           </main>
 
           <footer className="border-t border-white/10 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-6 text-xs text-white/55">

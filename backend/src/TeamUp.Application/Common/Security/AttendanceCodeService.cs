@@ -80,6 +80,11 @@ public sealed class AttendanceCodeService(IOptions<JwtOptions> jwtOptions, TimeP
     private static byte[] DerivePurposeKey(string baseKey)
     {
         var material = string.IsNullOrEmpty(baseKey) ? "dev-fallback-attendance-key" : baseKey;
-        return SHA256.HashData(Encoding.UTF8.GetBytes($"TeamUp.AttendanceCheckIn.v1:{material}"));
+        return HKDF.DeriveKey(
+            HashAlgorithmName.SHA256,
+            Encoding.UTF8.GetBytes(material),
+            outputLength: 32,
+            salt: "TeamUp.Attendance.Salt.v1"u8.ToArray(),
+            info: "TeamUp.AttendanceCheckIn.v1"u8.ToArray());
     }
 }

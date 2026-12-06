@@ -22,13 +22,16 @@ public static class SecurityPipelineExtensions
     public static IServiceCollection AddTeamUpSecurityServices(
         this IServiceCollection services,
         IConfiguration configuration,
-        IHostEnvironment environment) =>
-        services
+        IHostEnvironment environment)
+    {
+        services.Configure<SecurityPolicyOptions>(configuration.GetSection(SecurityPolicyOptions.SectionName));
+        return services
             .ConfigureForwardedHeaders()
             .ConfigureCors(configuration, environment)
             .ConfigureJwtAuthentication()
             .ConfigureAuthorizationPolicies()
             .ConfigureRateLimiting();
+    }
 
     private static IServiceCollection ConfigureForwardedHeaders(this IServiceCollection services)
     {
@@ -316,7 +319,8 @@ public static class SecurityPipelineExtensions
             EmailProvider: app.Configuration["Email:Provider"],
             DatabaseProvider: app.Configuration["DatabaseProvider"],
             ConnectionString: resolvedCs,
-            EmailSmtpHost: app.Configuration["Email:SmtpHost"]));
+            EmailSmtpHost: app.Configuration["Email:SmtpHost"],
+            EmailUseSsl: app.Configuration.GetValue("Email:UseSsl", true)));
 
         app.UseForwardedHeaders();
 
@@ -357,6 +361,7 @@ public static class SecurityPipelineExtensions
                     403 => "Access denied. You do not have permission to access this resource.",
                     404 => $"The requested route '{context.HttpContext.Request.Path}' was not found.",
                     405 => "HTTP method not allowed on this endpoint.",
+                    413 => "Request payload exceeds the maximum allowed size.",
                     429 => "Rate limit exceeded. Please slow down and try again shortly.",
                     _ => $"HTTP error {response.StatusCode}."
                 };

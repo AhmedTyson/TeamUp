@@ -118,25 +118,37 @@ function readHeaderValue(headers: unknown, name: string): unknown {
     return (headers as AxiosHeaders).get(name);
   }
   const record = headers as Record<string, unknown>;
-  return record[name] ?? record[name.toLowerCase()] ?? record["Retry-After"];
+  const lower = name.toLowerCase();
+  if (name in record) return record[name];
+  if (lower in record) return record[lower];
+  const matchedKey = Object.keys(record).find((k) => k.toLowerCase() === lower);
+  return matchedKey ? record[matchedKey] : undefined;
+}
+
+function isHtmlPayload(value: string): boolean {
+  const trimmed = value.trimStart();
+  return /^<!doctype\s+html/i.test(trimmed) || /^<html[\s>]/i.test(trimmed) || /<body[\s>]/i.test(trimmed);
 }
 
 export class ApiClientError extends Error {
   readonly statusCode: number;
   readonly errors: ErrorDetail[];
   readonly retryAfterSeconds?: number;
+  readonly correlationId?: string;
 
   constructor(
     message: string,
     statusCode: number,
     errors: ErrorDetail[] = [],
     retryAfterSeconds?: number,
+    correlationId?: string,
   ) {
     super(message);
     this.name = "ApiClientError";
     this.statusCode = statusCode;
     this.errors = errors;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.correlationId = correlationId;
   }
 
   get isValidationError(): boolean {
@@ -165,19 +177,28 @@ function normalizeAxiosError(error: AxiosError): ApiClientError {
   const rawData = error.response?.data;
   const payload =
     rawData && typeof rawData === "object" ? (rawData as Partial<ApiResponse>) : undefined;
+  const rawStringMessage =
+    typeof rawData === "string" && rawData.trim().length > 0 && rawData.length < 300
+      ? isHtmlPayload(rawData)
+        ? `Server returned an unexpected response (${status || "network"}).`
+        : rawData.trim()
+      : typeof rawData === "string" && isHtmlPayload(rawData)
+        ? `Server returned an unexpected response (${status || "network"}).`
+        : undefined;
   const message =
     payload?.message ||
-    (typeof rawData === "string" && rawData.trim().length > 0 && rawData.length < 300
-      ? rawData.trim()
-      : error.message) ||
+    rawStringMessage ||
+    error.message ||
     "Network request failed.";
   const errors = Array.isArray(payload?.errors) ? payload.errors : [];
   const retryAfterSeconds =
     status === 429
       ? parseRetryAfterSeconds(readHeaderValue(error.response?.headers, "retry-after"))
       : undefined;
+  const rawCorrelation = readHeaderValue(error.response?.headers, "x-correlation-id");
+  const correlationId = typeof rawCorrelation === "string" && rawCorrelation.trim() ? rawCorrelation.trim() : undefined;
 
-  return new ApiClientError(message, status, errors, retryAfterSeconds);
+  return new ApiClientError(message, status, errors, retryAfterSeconds, correlationId);
 }
 
 export function createApiClient(
@@ -217,6 +238,44 @@ export function createApiClient(
     }
   };
 
+  const executeLockedRefresh = async (capturedRefreshToken: string): Promise<string> => {
+    const run = async (): Promise<string> => {
+      // If a sibling browser tab already rotated the refresh token while we waited for the lock, reuse it.
+      const latestRefresh = tokenStorage.getRefreshToken();
+      const latestAccess = tokenStorage.getAccessToken();
+      if (latestRefresh && latestRefresh !== capturedRefreshToken && latestAccess) {
+        return latestAccess;
+      }
+
+      const tokenToSend = latestRefresh ?? capturedRefreshToken;
+      const res = await axios.post<ApiResponse<RefreshPayload>>(
+        refreshEndpoint,
+        { refreshToken: tokenToSend },
+        {
+          baseURL,
+          timeout: 15_000,
+          adapter: instance.defaults.adapter,
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+        },
+      );
+      const data = unwrapApiResponse(res);
+      if (!data.accessToken || !data.refreshToken) {
+        throw new ApiClientError("Invalid refresh response from server.", 401);
+      }
+      tokenStorage.setTokens(data.accessToken, data.refreshToken);
+      notifyTokensRefreshed(data.accessToken, data.refreshToken);
+      return data.accessToken;
+    };
+
+    if (typeof navigator !== "undefined" && navigator.locks && typeof navigator.locks.request === "function") {
+      return navigator.locks.request("teamup-token-refresh", run);
+    }
+    return run();
+  };
+
   const performSingleFlightRefresh = (): Promise<string> => {
     if (refreshPromise) {
       return refreshPromise;
@@ -229,39 +288,22 @@ export function createApiClient(
       return Promise.reject(new ApiClientError("Session expired. Please sign in again.", 401));
     }
 
-    refreshPromise = axios
-      .post<ApiResponse<RefreshPayload>>(
-        refreshEndpoint,
-        { refreshToken: currentRefreshToken },
-        {
-          baseURL,
-          timeout: 15_000,
-          adapter: instance.defaults.adapter,
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          },
-        },
-      )
-      .then((res) => {
-        const data = unwrapApiResponse(res);
-        if (!data.accessToken || !data.refreshToken) {
-          throw new ApiClientError("Invalid refresh response from server.", 401);
-        }
-        tokenStorage.setTokens(data.accessToken, data.refreshToken);
-        notifyTokensRefreshed(data.accessToken, data.refreshToken);
-        return data.accessToken;
-      })
+    refreshPromise = executeLockedRefresh(currentRefreshToken)
       .catch((err: unknown) => {
-        tokenStorage.clear();
-        notifySessionExpired();
-        if (err instanceof ApiClientError) {
-          throw err;
+        const normalized =
+          err instanceof ApiClientError
+            ? err
+            : err instanceof AxiosError
+              ? normalizeAxiosError(err)
+              : new ApiClientError("Session expired. Please sign in again.", 401);
+
+        // Preserve stored tokens on offline blips (status 0) or transient 5xx server restarts;
+        // only purge the session when the server explicitly rejects the refresh token (401/403).
+        if (normalized.statusCode === 401 || normalized.statusCode === 403) {
+          tokenStorage.clear();
+          notifySessionExpired();
         }
-        if (err instanceof AxiosError) {
-          throw normalizeAxiosError(err);
-        }
-        throw new ApiClientError("Session expired. Please sign in again.", 401);
+        throw normalized;
       })
       .finally(() => {
         refreshPromise = null;
@@ -285,7 +327,15 @@ export function createApiClient(
   instance.interceptors.response.use(
     (response) => response,
     async (error: unknown) => {
+      if (axios.isCancel(error)) {
+        return Promise.reject(error);
+      }
+
       if (!(error instanceof AxiosError)) {
+        return Promise.reject(error);
+      }
+
+      if (error.code === "ERR_CANCELED") {
         return Promise.reject(error);
       }
 
