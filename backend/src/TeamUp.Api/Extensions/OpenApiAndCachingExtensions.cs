@@ -104,6 +104,9 @@ public static class OpenApiAndCachingExtensions
         {
             services.AddOutputCache(options =>
             {
+                // Bounded cache footprint tailored for MonsterASP.NET 256 MB IIS worker pools.
+                options.SizeLimit = 8 * 1024 * 1024;
+                options.MaximumBodySize = 512 * 1024;
                 options.AddPolicy(CatalogOutputCachePolicyName, CatalogOutputCachePolicy.Instance);
             });
 
@@ -131,7 +134,8 @@ public static class OpenApiAndCachingExtensions
             context.AllowCacheStorage = isCacheableMethod;
             context.AllowLocking = true;
             context.ResponseExpirationTimeSpan = TimeSpan.FromMinutes(5);
-            context.CacheVaryByRules.QueryKeys = "*";
+            // SEC-14: Vary only on documented catalog query keys so random query strings cannot evict/fill the 8 MB cache.
+            context.CacheVaryByRules.QueryKeys = new StringValues(["search", "category"]);
 
             return ValueTask.CompletedTask;
         }

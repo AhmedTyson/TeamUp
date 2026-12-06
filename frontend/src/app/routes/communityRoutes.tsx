@@ -51,17 +51,17 @@ const NotificationsInboxPage = lazy(() =>
   })),
 );
 const RoleDashboardRouterPage = lazy(() =>
-  import("@/features/dashboard").then((m) => ({
+  import("@/features/dashboard/pages/RoleDashboardRouterPage").then((m) => ({
     default: m.RoleDashboardRouterPage,
   })),
 );
 const StudentDashboardPage = lazy(() =>
-  import("@/features/dashboard").then((m) => ({
+  import("@/features/dashboard/pages/StudentDashboardPage").then((m) => ({
     default: m.StudentDashboardPage,
   })),
 );
 const OrgAdminDashboardPage = lazy(() =>
-  import("@/features/dashboard").then((m) => ({
+  import("@/features/dashboard/pages/OrgAdminDashboardPage").then((m) => ({
     default: m.OrgAdminDashboardPage,
   })),
 );

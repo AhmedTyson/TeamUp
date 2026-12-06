@@ -33,6 +33,7 @@ import {
 import { useAuth } from "@/features/auth/AuthContext";
 import { useUniversityCatalog } from "@/features/catalog/useUniversityCatalogFallback";
 import { useCursorState } from "@/hooks/useCursorState";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { formatDateTime } from "@/lib/formatters";
 import { OrganizationFormModal } from "../components/OrganizationFormModal";
 import { OrganizationMark } from "../components/OrganizationMark";
@@ -56,6 +57,7 @@ const SCOPE_FILTERS: readonly { value: string; label: string; scope?: Organizati
 ];
 
 export function OrganizationsDirectoryPage() {
+  useDocumentTitle("Student Organizations");
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
 

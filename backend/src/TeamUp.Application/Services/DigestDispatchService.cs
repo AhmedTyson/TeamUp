@@ -38,57 +38,46 @@ public sealed class DigestDispatchService(
         var periodLabel = string.IsNullOrWhiteSpace(request.PeriodLabel)
             ? $"WEEKLY CAMPUS DIGEST · {now:MMM dd, yyyy}".ToUpperInvariant()
             : request.PeriodLabel.Trim();
+        // SEC-24: Bound editorial digest header length.
+        if (periodLabel.Length > 120)
+            periodLabel = periodLabel[..120];
         var issueNumber = $"ISSUE {now:yyyyMMdd}";
 
-        var scoreByStudent = await db.ScoreTransactions
+        // Use materialized indexed Student.TotalPoints instead of grouping the full ScoreTransaction ledger in RAM.
+        var topRows = await db.Students
             .AsNoTracking()
-            .GroupBy(t => t.StudentId)
-            .Select(g => new { StudentId = g.Key, TotalPoints = g.Sum(x => x.Points) })
-            .ToDictionaryAsync(x => x.StudentId, x => x.TotalPoints, ct);
-
-        var allStudents = await db.Students
-            .AsNoTracking()
+            .OrderByDescending(s => s.TotalPoints)
+            .ThenBy(s => s.StudentId)
+            .Take(_leaderboardSize)
             .Select(s => new
             {
                 s.StudentId,
                 s.FirstName,
                 s.LastName,
-                s.Email,
                 FacultyCode = s.Faculty != null ? s.Faculty.Code : "IND",
-                UniversityName = s.Faculty != null ? s.Faculty.University.Name : (s.City != null && s.City != "" ? s.City + " Community" : "Egypt Open Community"),
-                s.EmailNotificationsEnabled,
-                s.ReceiveLeaderboardDigests
+                s.TotalPoints
             })
             .ToListAsync(ct);
 
-        var rankedStandings = allStudents
-            .Select(s =>
+        var leaderboardEntries = topRows
+            .Select((s, idx) =>
             {
-                var xp = scoreByStudent.GetValueOrDefault(s.StudentId, 0);
+                var xp = (int)Math.Clamp(s.TotalPoints, int.MinValue, int.MaxValue);
                 var metrics = gamification.CalculateLevelMetrics(s.StudentId, xp);
-                return (s.StudentId, FullName: $"{s.FirstName} {s.LastName}".Trim(), s.Email, s.FacultyCode, s.UniversityName, TotalXp: xp, metrics.Level, s.EmailNotificationsEnabled, s.ReceiveLeaderboardDigests);
+                return new LeaderboardDigestEntry(idx + 1, $"{s.FirstName} {s.LastName}".Trim(), s.FacultyCode, xp, metrics.Level);
             })
-            .OrderByDescending(x => x.TotalXp)
-            .ThenBy(x => x.StudentId)
-            .Index()
-            .Select(entry => new LeaderboardDigestRow(
-                entry.Index + 1,
-                entry.Item.StudentId,
-                entry.Item.FullName,
-                entry.Item.Email,
-                entry.Item.FacultyCode,
-                entry.Item.UniversityName,
-                entry.Item.TotalXp,
-                entry.Item.Level,
-                entry.Item.EmailNotificationsEnabled,
-                entry.Item.ReceiveLeaderboardDigests))
             .ToList();
 
-        var leaderboardRowsHtml = DigestHtmlBuilder.BuildLeaderboardRowsHtml(
-            rankedStandings.Take(_leaderboardSize)
-                .Select(r => new LeaderboardDigestEntry(r.Rank, r.FullName, r.FacultyCode, r.TotalXp, r.Level)));
+        var leaderboardRowsHtml = DigestHtmlBuilder.BuildLeaderboardRowsHtml(leaderboardEntries);
+        // SEC-24: Cap editorial news cards at 10 items with bounded field lengths.
         var newsItems = request.NewsItems is { Count: > 0 }
             ? request.NewsItems
+                .Take(10)
+                .Select(n => new CampusNewsItem(
+                    TrimMax(n.Category, 80),
+                    TrimMax(n.Headline, 160),
+                    TrimMax(n.Summary, 600)))
+                .ToArray()
             : new[]
             {
                 new CampusNewsItem(
@@ -99,18 +88,67 @@ public sealed class DigestDispatchService(
         var newsItemsHtml = DigestHtmlBuilder.BuildNewsItemsHtml(newsItems);
 
         var isTestMode = !string.IsNullOrWhiteSpace(request.TestRecipientEmail);
-        var targets = isTestMode
-            ? rankedStandings
-                .Where(s => string.Equals(s.Email, request.TestRecipientEmail!.Trim(), StringComparison.OrdinalIgnoreCase))
-                .Take(1)
-                .Select(s => new LeaderboardRecipientTarget(s.Email, s.FullName, s.Rank.ToString(), s.TotalXp.ToString("N0"), s.Level.ToString()))
-                .DefaultIfEmpty(new LeaderboardRecipientTarget(request.TestRecipientEmail!.Trim(), "TeamUp Administrator", "1", "0", "1"))
-                .ToList()
-            : rankedStandings
+        var normalizedTestEmail = isTestMode ? request.TestRecipientEmail!.Trim().ToLowerInvariant() : null;
+
+        var targets = new List<LeaderboardRecipientTarget>();
+        if (isTestMode)
+        {
+            var testStudent = await db.Students.AsNoTracking()
+                .Where(s => s.Email == normalizedTestEmail)
+                .Select(s => new { s.StudentId, s.Email, s.FirstName, s.LastName, s.TotalPoints })
+                .FirstOrDefaultAsync(ct);
+
+            if (testStudent is not null)
+            {
+                var rank = await db.Students.AsNoTracking()
+                    .CountAsync(s => s.TotalPoints > testStudent.TotalPoints
+                        || (s.TotalPoints == testStudent.TotalPoints && s.StudentId < testStudent.StudentId), ct) + 1;
+                var xp = (int)Math.Clamp(testStudent.TotalPoints, int.MinValue, int.MaxValue);
+                var metrics = gamification.CalculateLevelMetrics(testStudent.StudentId, xp);
+                targets.Add(new LeaderboardRecipientTarget(
+                    testStudent.Email,
+                    $"{testStudent.FirstName} {testStudent.LastName}".Trim(),
+                    rank.ToString(CultureInfo.InvariantCulture),
+                    xp.ToString("N0", CultureInfo.InvariantCulture),
+                    metrics.Level.ToString(CultureInfo.InvariantCulture)));
+            }
+            else
+            {
+                targets.Add(new LeaderboardRecipientTarget(request.TestRecipientEmail!.Trim(), "TeamUp Administrator", "1", "0", "1"));
+            }
+        }
+        else
+        {
+            var optedIn = await db.Students.AsNoTracking()
                 .Where(s => s.EmailNotificationsEnabled && s.ReceiveLeaderboardDigests)
-                .OrderBy(s => s.StudentId)
-                .Select(s => new LeaderboardRecipientTarget(s.Email, s.FullName, s.Rank.ToString(), s.TotalXp.ToString("N0"), s.Level.ToString()))
-                .ToList();
+                .OrderByDescending(s => s.TotalPoints)
+                .ThenBy(s => s.StudentId)
+                .Select(s => new { s.StudentId, s.Email, s.FirstName, s.LastName, s.TotalPoints })
+                .ToListAsync(ct);
+
+            // Compute exact global rank map in a single lightweight ordered ID+TotalPoints pass only if needed.
+            var globalOrderedIds = await db.Students.AsNoTracking()
+                .OrderByDescending(s => s.TotalPoints)
+                .ThenBy(s => s.StudentId)
+                .Select(s => s.StudentId)
+                .ToListAsync(ct);
+            var rankById = new Dictionary<int, int>(globalOrderedIds.Count);
+            for (var i = 0; i < globalOrderedIds.Count; i++)
+                rankById[globalOrderedIds[i]] = i + 1;
+
+            foreach (var s in optedIn.OrderBy(x => x.StudentId))
+            {
+                var xp = (int)Math.Clamp(s.TotalPoints, int.MinValue, int.MaxValue);
+                var metrics = gamification.CalculateLevelMetrics(s.StudentId, xp);
+                var rank = rankById.GetValueOrDefault(s.StudentId, 1);
+                targets.Add(new LeaderboardRecipientTarget(
+                    s.Email,
+                    $"{s.FirstName} {s.LastName}".Trim(),
+                    rank.ToString(CultureInfo.InvariantCulture),
+                    xp.ToString("N0", CultureInfo.InvariantCulture),
+                    metrics.Level.ToString(CultureInfo.InvariantCulture)));
+            }
+        }
 
         var fragments = new Dictionary<string, SafeHtmlFragment>
         {
@@ -123,6 +161,9 @@ public sealed class DigestDispatchService(
 
         foreach (var target in targets)
         {
+            if (request.DryRun && previewHtml is not null)
+                break;
+
             var html = await templateRenderer.RenderEmailAsync(
                 "LeaderboardDigest.html",
                 new Dictionary<string, string>
@@ -258,6 +299,9 @@ public sealed class DigestDispatchService(
                 continue;
             }
 
+            if (request.DryRun && previewHtml is not null)
+                continue;
+
             var skillsSummary = skillsLookup.TryGetValue(recipient.StudentId, out var owned) && owned.Count > 0
                 ? string.Join(" · ", owned)
                 : "General campus profile (add verified skills in Profile Studio to sharpen scores)";
@@ -382,17 +426,13 @@ public sealed class DigestDispatchService(
 
     #region Internal Models & Helpers
 
-    private sealed record LeaderboardDigestRow(
-        int Rank,
-        int StudentId,
-        string FullName,
-        string Email,
-        string FacultyCode,
-        string UniversityName,
-        int TotalXp,
-        int Level,
-        bool EmailNotificationsEnabled,
-        bool ReceiveLeaderboardDigests);
+    private static string TrimMax(string? value, int maxLen)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return string.Empty;
+        var trimmed = value.Trim();
+        return trimmed.Length <= maxLen ? trimmed : trimmed[..maxLen];
+    }
 
     private static string NormalizeBaseUrl(string? url) =>
         string.IsNullOrWhiteSpace(url)

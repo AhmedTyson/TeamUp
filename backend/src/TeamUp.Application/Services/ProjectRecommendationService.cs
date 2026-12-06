@@ -62,6 +62,9 @@ public sealed class ProjectRecommendationService(
                     && i.StudentId == studentId
                     && i.Status == InvitationStatus.Pending
                     && (i.ExpiresAt == null || i.ExpiresAt > now)))
+            .OrderByDescending(p => p.CreatedAt)
+            .ThenByDescending(p => p.ProjectId)
+            .Take(250)
             .Select(p => new
             {
                 p.ProjectId,

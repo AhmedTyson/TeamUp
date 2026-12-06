@@ -29,6 +29,7 @@ import {
 import { useAuth } from "@/features/auth/AuthContext";
 import { useOrganizationLookup } from "@/features/organizations";
 import { useCursorState } from "@/hooks/useCursorState";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { EventFormModal } from "../components/EventFormModal";
 import { useEventMutations, useEvents } from "../hooks/useEventHooks";
 
@@ -39,6 +40,7 @@ const DELIVERY_OPTIONS = Object.values(EVENT_DELIVERY_MODES).map((value) => ({
 }));
 
 export function EventsDirectoryPage() {
+  useDocumentTitle("Campus Events");
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
 
@@ -254,8 +256,25 @@ export function EventsDirectoryPage() {
                         </Badge>
                       )}
                     </div>
-                    <span className="text-xs text-white/55">
-                      {new Date(ev.startDate).toLocaleDateString()}
+                    <span
+                      className="text-xs text-white/55 tabular-nums"
+                      title={new Date(ev.startDate).toLocaleString(undefined, {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                        timeZoneName: "short",
+                      })}
+                    >
+                      {new Date(ev.startDate).toLocaleDateString(undefined, {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                      })}{" "}
+                      ·{" "}
+                      {new Date(ev.startDate).toLocaleTimeString(undefined, {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        timeZoneName: "short",
+                      })}
                     </span>
                   </div>
 

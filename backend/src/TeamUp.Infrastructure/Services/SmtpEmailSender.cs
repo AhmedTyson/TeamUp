@@ -37,6 +37,23 @@ public sealed partial class SmtpEmailSender(
 
     #region Email Dispatch
 
+    private const int SmtpTimeoutMs = 10_000;
+
+    private SmtpClient CreateSmtpClient()
+    {
+        var client = new SmtpClient(_email.SmtpHost, _email.SmtpPort)
+        {
+            EnableSsl = _email.UseSsl,
+            DeliveryMethod = SmtpDeliveryMethod.Network,
+            Timeout = SmtpTimeoutMs,
+        };
+        if (!string.IsNullOrWhiteSpace(_email.Username))
+        {
+            client.Credentials = new NetworkCredential(_email.Username, _email.Password);
+        }
+        return client;
+    }
+
     public async Task SendPasswordResetEmailAsync(string toEmail, string resetToken, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(_email.SmtpHost))
@@ -68,16 +85,7 @@ public sealed partial class SmtpEmailSender(
             attachments: null,
             _email.FrontendBaseUrl);
 
-        using var client = new SmtpClient(_email.SmtpHost, _email.SmtpPort)
-        {
-            EnableSsl = _email.UseSsl,
-            DeliveryMethod = SmtpDeliveryMethod.Network
-        };
-
-        if (!string.IsNullOrWhiteSpace(_email.Username))
-        {
-            client.Credentials = new NetworkCredential(_email.Username, _email.Password);
-        }
+        using var client = CreateSmtpClient();
 
         await client.SendMailAsync(message, ct);
         LogPasswordResetSent(logger, toEmail);
@@ -118,16 +126,7 @@ public sealed partial class SmtpEmailSender(
             attachments: null,
             _email.FrontendBaseUrl);
 
-        using var client = new SmtpClient(_email.SmtpHost, _email.SmtpPort)
-        {
-            EnableSsl = _email.UseSsl,
-            DeliveryMethod = SmtpDeliveryMethod.Network
-        };
-
-        if (!string.IsNullOrWhiteSpace(_email.Username))
-        {
-            client.Credentials = new NetworkCredential(_email.Username, _email.Password);
-        }
+        using var client = CreateSmtpClient();
 
         await client.SendMailAsync(mail, ct);
         LogEmailVerificationSent(logger, message.ToEmail);
@@ -148,16 +147,7 @@ public sealed partial class SmtpEmailSender(
             request.Attachments,
             _email.FrontendBaseUrl);
 
-        using var client = new SmtpClient(_email.SmtpHost, _email.SmtpPort)
-        {
-            EnableSsl = _email.UseSsl,
-            DeliveryMethod = SmtpDeliveryMethod.Network
-        };
-
-        if (!string.IsNullOrWhiteSpace(_email.Username))
-        {
-            client.Credentials = new NetworkCredential(_email.Username, _email.Password);
-        }
+        using var client = CreateSmtpClient();
 
         await client.SendMailAsync(message, ct);
         LogTemplatedEmailSent(logger, request.Subject, request.Attachments?.Count ?? 0, request.ToEmail);

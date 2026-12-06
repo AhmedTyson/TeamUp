@@ -28,6 +28,9 @@ public sealed class AdminReportPdfService(
     IOptions<EmailOptions> emailOptions,
     TimeProvider? timeProvider = null) : IAdminReportService
 {
+    // Serialize QuestPDF vector rendering to avoid RAM spikes on 256 MB IIS worker pools.
+    private static readonly SemaphoreSlim PdfRenderGate = new(1, 1);
+
     private readonly EmailOptions _email = emailOptions.Value;
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
@@ -44,6 +47,9 @@ public sealed class AdminReportPdfService(
         var period = string.IsNullOrWhiteSpace(reportPeriod)
             ? $"EXECUTIVE LEDGER · {generatedAt:MMMM yyyy}".ToUpperInvariant()
             : reportPeriod.Trim();
+        // SEC-24: Bound user-supplied report period label length.
+        if (period.Length > 120)
+            period = period[..120];
 
         var actor = actorStudentId > 0
             ? await db.Students.AsNoTracking()
@@ -86,33 +92,28 @@ public sealed class AdminReportPdfService(
             .Take(10)
             .ToListAsync(ct);
 
-        var scoreByStudent = await db.ScoreTransactions
+        // SQL Top-10 via indexed Student.TotalPoints (avoids loading every student and ScoreTransaction group into RAM).
+        var topStudents = await db.Students
             .AsNoTracking()
-            .GroupBy(t => t.StudentId)
-            .Select(g => new { StudentId = g.Key, TotalPoints = g.Sum(x => x.Points) })
-            .ToDictionaryAsync(x => x.StudentId, x => x.TotalPoints, ct);
-
-        var studentMeta = await db.Students
-            .AsNoTracking()
+            .OrderByDescending(s => s.TotalPoints)
+            .ThenBy(s => s.StudentId)
+            .Take(10)
             .Select(s => new
             {
                 s.StudentId,
                 FullName = s.FirstName + " " + s.LastName,
-                FacultyCode = s.Faculty != null ? s.Faculty.Code : "IND"
+                FacultyCode = s.Faculty != null ? s.Faculty.Code : "IND",
+                s.TotalPoints
             })
             .ToListAsync(ct);
 
-        var leaderboard = studentMeta
-            .Select(s =>
+        var leaderboard = topStudents
+            .Select((s, idx) =>
             {
-                var xp = scoreByStudent.GetValueOrDefault(s.StudentId, 0);
+                var xp = (int)Math.Clamp(s.TotalPoints, int.MinValue, int.MaxValue);
                 var metrics = gamification.CalculateLevelMetrics(s.StudentId, xp);
-                return new { s.StudentId, s.FullName, s.FacultyCode, Xp = xp, metrics.Level };
+                return new { Rank = idx + 1, s.FullName, s.FacultyCode, metrics.Level, Xp = xp };
             })
-            .OrderByDescending(x => x.Xp)
-            .ThenBy(x => x.StudentId)
-            .Take(10)
-            .Select((row, idx) => new { Rank = idx + 1, row.FullName, row.FacultyCode, row.Level, row.Xp })
             .ToList();
 
         var recruitingList = await db.Projects
@@ -169,7 +170,7 @@ public sealed class AdminReportPdfService(
             totalAuditLogs,
             fileName);
 
-        var pdfBytes = Document.Create(doc =>
+        var document = Document.Create(doc =>
         {
             doc.Page(page =>
             {
@@ -403,7 +404,18 @@ public sealed class AdminReportPdfService(
 
                 page.Footer().Element(EditorialPdfTheme.ComposeFooter);
             });
-        }).GeneratePdf();
+        });
+
+        byte[] pdfBytes;
+        await PdfRenderGate.WaitAsync(ct);
+        try
+        {
+            pdfBytes = document.GeneratePdf();
+        }
+        finally
+        {
+            PdfRenderGate.Release();
+        }
 
         return new GeneratedAdminReport(pdfBytes, summary);
     }

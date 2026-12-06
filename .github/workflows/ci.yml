@@ -27,7 +27,7 @@ jobs:
         run: dotnet build backend/TeamUp.sln --no-restore --configuration Release
 
       - name: Run unit & integration tests
-        run: dotnet test backend/TeamUp.sln --no-build --configuration Release --verbosity normal
+        run: dotnet test backend/TeamUp.sln --no-build --configuration Release --verbosity normal --collect:"XPlat Code Coverage"
 
       - name: Install dotnet-ef tool
         run: dotnet tool restore

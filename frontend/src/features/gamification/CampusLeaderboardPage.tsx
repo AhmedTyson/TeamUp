@@ -19,10 +19,12 @@ import {
   type DataTableColumn,
 } from "@/components/ui";
 import { useCursorState } from "@/hooks/useCursorState";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { cn } from "@/lib/cn";
 import { queryKeys } from "@/lib/queryKeys";
 
 export function CampusLeaderboardPage() {
+  useDocumentTitle("Campus Leaderboard");
   const cursorState = useCursorState(1);
   const [search, setSearch] = useState("");
   const pageSize = 20;

@@ -47,6 +47,10 @@ export function QrCameraScannerModal({
   onScanValue,
 }: QrCameraScannerModalProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  const onScanValueRef = useRef(onScanValue);
+  onCloseRef.current = onClose;
+  onScanValueRef.current = onScanValue;
   const [cameraError, setCameraError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -94,8 +98,8 @@ export function QrCameraScannerModal({
               const raw = results[0]?.rawValue?.trim();
               if (raw) {
                 const parsed = parseScannedCheckInPayload(raw);
-                onScanValue(parsed.sessionId, parsed.code);
-                onClose();
+                onScanValueRef.current(parsed.sessionId, parsed.code);
+                onCloseRef.current();
                 return;
               }
             }
@@ -120,8 +124,11 @@ export function QrCameraScannerModal({
       if (stream) {
         stream.getTracks().forEach((t) => t.stop());
       }
+      if (videoRef.current) {
+        videoRef.current.srcObject = null;
+      }
     };
-  }, [open, onClose, onScanValue]);
+  }, [open]);
 
   return (
     <Modal

@@ -6,6 +6,7 @@ import { PROJECT_STATUSES, projectsApi, skillsApi, type ProjectStatus } from "@/
 import { Button, CoverImage, CursorPagination, ErrorBanner, SearchInput, SkeletonCard, SpotlightCard, StatusPill } from "@/components/ui";
 import { useCursorState } from "@/hooks/useCursorState";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { queryKeys } from "@/lib/queryKeys";
 
 const PROJECT_STATUS_OPTIONS: readonly (ProjectStatus | "")[] = [
@@ -17,6 +18,7 @@ const PROJECT_STATUS_OPTIONS: readonly (ProjectStatus | "")[] = [
 ];
 
 export function ProjectsDiscoveryPage() {
+  useDocumentTitle("Projects Hub");
   const [searchParams, setSearchParams] = useSearchParams();
   const keywordParam = searchParams.get("keyword") ?? "";
   const [keywordDraft, setKeywordDraft] = useState(keywordParam);
