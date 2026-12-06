@@ -823,25 +823,15 @@ export function Navbar({ xpChipSlot, notificationSlot }: NavbarProps) {
             type="button"
             onClick={() => dispatchOpenCommandPalette()}
             aria-label="Quick search command palette"
-            title="Quick search (Ctrl+K)"
+            title="Quick search"
             className={cn(
-              "inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d3fb52] sm:min-h-[40px] sm:min-w-[40px] xl:px-2.5",
+              "inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d3fb52] sm:min-h-[40px] sm:min-w-[40px]",
               isScrolled
                 ? "border-black/15 bg-black/5 text-[#14151c] hover:border-black/30 hover:bg-black/10"
                 : "border-white/15 bg-[#1b1d26]/90 text-white/85 hover:border-[#d3fb52]/40 hover:text-white",
             )}
           >
             <Search className="size-4 shrink-0" aria-hidden="true" />
-            <kbd
-              className={cn(
-                "hidden rounded border px-1 py-0.5 font-mono text-[10px] font-semibold leading-none xl:inline-block",
-                isScrolled
-                  ? "border-black/15 bg-black/5 text-[#14151c]/65"
-                  : "border-white/15 bg-white/5 text-white/60",
-              )}
-            >
-              Ctrl K
-            </kbd>
           </button>
 
           {isAuthenticated && user ? (
