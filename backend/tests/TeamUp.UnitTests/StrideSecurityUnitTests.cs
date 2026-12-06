@@ -53,7 +53,7 @@ public class StrideSecurityUnitTests
     [Fact]
     public void SecurityStartupValidator_Production_InMemoryEmailOrTrustServerCert_Throws()
     {
-        var strongKey = new string('K', 64);
+        var strongKey = "K9!mP2$vX8#qL4@wN6^zR1&bT5*cY3(fH7)jD0sA4eG8uI2oM6pQ9rW1tV5yB3nC";
 
         var inMemoryProd = new SecurityStartupSettings(
             IsDevelopment: false,
@@ -323,7 +323,7 @@ public class StrideSecurityUnitTests
         var spacedTrust = new SecurityStartupSettings(
             IsDevelopment: false,
             IsProduction: true,
-            JwtKey: new string('K', 64),
+            JwtKey: "K9!mP2$vX8#qL4@wN6^zR1&bT5*cY3(fH7)jD0sA4eG8uI2oM6pQ9rW1tV5yB3nC",
             JwtIssuer: "TeamUp",
             JwtAudience: "TeamUp.Clients",
             EmailProvider: "Smtp",

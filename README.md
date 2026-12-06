@@ -16,7 +16,7 @@
   [![SQL Server 2022](https://img.shields.io/badge/Database-SQL_Server_2022-22c55e?style=for-the-badge&logo=microsoft-sql-server&logoColor=white)](https://www.microsoft.com/en-us/sql-server/)
   [![JWT Auth](https://img.shields.io/badge/Auth-JWT_Bearer-10b981?style=for-the-badge&logo=json-web-tokens&logoColor=white)](https://jwt.io/)
   [![Docker](https://img.shields.io/badge/Container-Docker-15733f?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
-  [![Tests 348/348](https://img.shields.io/badge/Tests-348%2F348_Passing-10b981?style=for-the-badge&logo=githubactions&logoColor=white)](https://github.com/AhmedTyson/TeamUp)
+  [![Tests 473/473](https://img.shields.io/badge/Tests-473%2F473_Passing-10b981?style=for-the-badge&logo=githubactions&logoColor=white)](https://github.com/AhmedTyson/TeamUp)
   ![Status](https://img.shields.io/badge/status-active_|_v1.0.0-10b981?style=flat-square)
   ![Architecture](https://img.shields.io/badge/architecture-Clean_Architecture_Grade_A-10b981?style=flat-square)
 
@@ -52,8 +52,8 @@ TeamUp/
 │   │   │   └── Templates/             # Embedded HTML templates (Emails/ & Reports/) and Brand Assets (no MVC views)
 │   │   └── TeamUp.Api/                # ASP.NET Core 11 Pure REST API (/api/v1/* + /health/*), Thin Controllers, OpenAPI 3.2
 │   └── tests/
-│       ├── TeamUp.UnitTests/          # 144 Unit tests (Gamification math, FluentValidators, Interceptors, Security, Services)
-│       └── TeamUp.IntegrationTests/   # 109 End-to-end integration tests (WebApplicationFactory, Auth, Caching, OpenAPI 3.2 export)
+│       ├── TeamUp.UnitTests/          # 219 Unit tests (Keyset cursors, Gamification math, FluentValidators, Interceptors, Security, Services)
+│       └── TeamUp.IntegrationTests/   # 134 End-to-end integration tests (WebApplicationFactory, Auth, Invitations, Security, Caching, OpenAPI 3.2 export)
 ├── frontend/                          # 🎨 React 19 + Vite 8 + TypeScript + Tailwind CSS v4 SPA (create-vrtw stack)
 │   ├── src/
 │   │   ├── api/                       # Typed Axios HTTP client, JWT interceptors & /api/v1/* endpoint modules
@@ -63,15 +63,17 @@ TeamUp/
 │   │   ├── hooks/                     # Custom React hooks (useApiHealth, useInViewOnce)
 │   │   ├── lib/                       # Env config, JWT decoding, Zod CSP helpers & token storage
 │   │   ├── pages/                     # Top-level routed pages (Home, Projects, Activities, Events, Privacy Policy)
-│   │   └── test/                      # 95 Vitest + Testing Library unit/component tests
-│   ├── e2e/                           # Playwright Chromium E2E smoke suite (m1-auth.smoke.spec.ts)
+│   │   └── test/                      # 120 Vitest + Testing Library unit/component tests
+│   ├── e2e/                           # Playwright Chromium E2E suite (M1–M6 including invitations & admin console)
 │   ├── vite.config.ts                 # Vite + Tailwind v4 + /api, /health, /openapi & portrait dev proxy to :5186
 │   └── package.json                   # Frontend dependencies & scripts
 ├── docs/
+│   ├── adr/                           # Architecture Decision Records (001–005)
 │   ├── api/                           # OpenAPI 3.2 spec (openapi.json), Postman collection/env, API reports
 │   ├── architecture/                  # Clean Architecture, N-Tier SOLID design specs & query reviews
 │   ├── audit/dotnet11/                # 10-phase .NET 11 audit specifications & final execution report
 │   ├── database/                      # Idempotent SQL Server schema script (teamup-sqlserver-idempotent.sql)
+│   ├── operations/                    # Backup, restore & data retention runbook (MonsterASP.NET SQL Server)
 │   ├── prototypes/                    # Archived static HTML landing prototype (landing-static.html)
 │   ├── research/                      # Adaptable AI engine research pillars (future roadmap)
 │   ├── security/                      # Remediated Microsoft STRIDE Threat Model (16 findings addressed)
@@ -82,6 +84,7 @@ TeamUp/
 ├── Mapping/                           # Core relational schema mapping (23 core tables across 5 tiers), 3NF checks
 ├── tasks/                             # 20-Phase backend & frontend implementation roadmap and checklists
 ├── scripts/                           # PowerShell API verification (test_live_api.ps1) & publish-monsterasp.ps1
+├── SECURITY.md                        # Vulnerability disclosure policy & implemented baseline controls
 ├── CONTRIBUTING.md                    # Team ownership split, branching rules & DB/EF Core engineering standards
 ├── global.json                        # .NET 11 SDK pin (11.0.100, rollForward: latestFeature)
 ├── netlify.toml                       # Netlify SPA build, redirects & Content-Security-Policy configuration
@@ -94,7 +97,7 @@ TeamUp/
 
 | Domain / Layer | Technology | Key Capabilities & Highlights |
 |---|---|---|
-| **Frontend Web App** | React 19, Vite 8, TypeScript, Tailwind CSS v4 | Decoupled SPA (`frontend/`) with React Router v7, TanStack Query v5, Axios JWT refresh interceptors, Zod v4 + React Hook Form validation, Privacy & Policy opt-in controls, Vitest (95 tests), and Playwright E2E smoke tests. |
+| **Frontend Web App** | React 19, Vite 8, TypeScript, Tailwind CSS v4 | English-first decoupled SPA (`frontend/`, canonical deployment on **Vercel** with MonsterASP.NET API) with React Router v7, TanStack Query v5, keyset `<CursorPagination>`, cross-tab Axios JWT refresh interceptors, root/route `<ErrorBoundary>`, Zod v4 + React Hook Form validation, Vitest (120 tests), and Playwright E2E suite. |
 | **Identity & Governance** | .NET 11, PBKDF2, JWT Bearer, STRIDE | Student registration with faculty affiliation, HMAC-SHA256 JWT with `SecurityStamp` validation, SHA-256 hashed refresh token rotation (10s reuse grace & replay revocation), escalating login lockout, 15-min password resets (redacted from HTTP payloads), privacy-filtered directory, immutable `AuditLog`, and QuestPDF governance reports. |
 | **Academic Catalog** | `IMemoryCache` + ASP.NET Core `OutputCache` | Multi-tenant university & faculty hierarchy, output-cached anonymous lookup (`/api/v1/universities/catalog`) plus tag-evicted catalog caches across universities, skills, badges, and organization categories. |
 | **Projects & Sprint Tasks** | Clean DDD, ISP Services | Cross-functional project creation (`+100 pts / delivered project`, `+50 pts / completed task`), required skills matrix, vacancy recruitment, applicant vetting workflow, skill-based recommendations, and Kanban task boards (`Todo` ➔ `InProgress` ➔ `InReview` ➔ `Done`). |
@@ -176,10 +179,10 @@ The password is whatever you set in `Seed:AdminPassword`; no production password
 
 ## <img src="https://api.iconify.design/lucide/flask-conical.svg?color=%2310B981" width="22" align="top" /> Testing & Verification
 
-Execute the complete automated test suite (**144 Unit + 109 Integration + 95 Frontend = 348 Automated Tests** + Playwright E2E smoke suite):
+Execute the complete automated test suite (**219 Unit + 134 Integration + 120 Frontend = 473 Automated Tests** + Playwright E2E M1–M6 suite):
 
 ```bash
-# Run all backend automated tests (144 Unit + 109 Integration)
+# Run all backend automated tests (219 Unit + 134 Integration)
 dotnet test backend/TeamUp.sln
 
 # Run unit tests only
@@ -188,10 +191,10 @@ dotnet test backend/tests/TeamUp.UnitTests
 # Run integration tests only (in-memory SQLite WebApplicationFactory)
 dotnet test backend/tests/TeamUp.IntegrationTests
 
-# Run frontend tests & production build check (95 Vitest tests)
+# Run frontend tests & production build check (120 Vitest tests)
 cd frontend && npm run test && npm run build
 
-# Run Playwright E2E smoke suite
+# Run Playwright E2E suite
 cd frontend && npm run test:e2e
 
 # Run PowerShell live API runner against running host
@@ -199,10 +202,10 @@ pwsh scripts/test_live_api.ps1
 ```
 
 ```text
-Passed!  - Failed:     0, Passed:   144, Skipped:     0, Total:   144 (TeamUp.UnitTests.dll)
-Passed!  - Failed:     0, Passed:   109, Skipped:     0, Total:   109 (TeamUp.IntegrationTests.dll)
-Test Files  12 passed (12) | Tests  95 passed (95) (Vitest frontend suite)
-Total: 348 / 348 Passing Automated Tests (100% Pass Rate)
+Passed!  - Failed:     0, Passed:   219, Skipped:     0, Total:   219 (TeamUp.UnitTests.dll)
+Passed!  - Failed:     0, Passed:   134, Skipped:     0, Total:   134 (TeamUp.IntegrationTests.dll)
+Test Files  15 passed (15) | Tests  120 passed (120) (Vitest frontend suite)
+Total: 473 / 473 Passing Automated Tests (100% Pass Rate)
 ```
 
 ---

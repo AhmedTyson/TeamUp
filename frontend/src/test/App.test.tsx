@@ -20,10 +20,10 @@ describe("App shell and home route", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders TeamUp prototype hero, morphing navbar dropdowns, and service cards", () => {
+  it("renders TeamUp prototype hero, morphing navbar dropdowns, and service cards", async () => {
     render(<App />);
 
-    expect(screen.getByText(/let's find/i)).toBeInTheDocument();
+    expect(await screen.findByText(/let's find/i)).toBeInTheDocument();
     expect(screen.getByText(/your next team/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /join your campus/i })).toHaveAttribute(
       "href",
@@ -89,7 +89,7 @@ describe("App shell and home route", () => {
     expect(document.querySelectorAll(".showcase-text-reveal-ltr")).toHaveLength(2);
   });
 
-  it("renders animations naturally without a motion toggle button or reduced-motion banner even when OS reduced motion matches", () => {
+  it("renders animations naturally without a motion toggle button or reduced-motion banner even when OS reduced motion matches", async () => {
     const originalMatchMedia = window.matchMedia;
     Object.defineProperty(window, "matchMedia", {
       configurable: true,
@@ -108,6 +108,7 @@ describe("App shell and home route", () => {
 
     try {
       render(<App />);
+      await screen.findByText(/let's find/i);
 
       expect(screen.queryByRole("button", { name: "Enable animations" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /Animations:/i })).not.toBeInTheDocument();
@@ -123,7 +124,7 @@ describe("App shell and home route", () => {
     }
   });
 
-  it("toggles homepage footer burst & continuous loop when IntersectionObserver enters and leaves viewport", () => {
+  it("toggles homepage footer burst & continuous loop when IntersectionObserver enters and leaves viewport", async () => {
     const callbacks: IntersectionObserverCallback[] = [];
     const OriginalIO = window.IntersectionObserver;
 
@@ -146,6 +147,7 @@ describe("App shell and home route", () => {
     vi.stubGlobal("IntersectionObserver", MockIntersectionObserver);
     try {
       render(<App />);
+      await screen.findByText(/let's find/i);
       const footerSection = document.getElementById("footer-section")!;
       const footerBurst = document.getElementById("footer-brand-burst")!;
 

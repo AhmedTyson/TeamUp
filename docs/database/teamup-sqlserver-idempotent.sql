@@ -1900,3 +1900,312 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    DROP INDEX [IX_ScoreTransaction_StudentId_CreatedAt] ON [ScoreTransaction];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    DROP INDEX [IX_ProjectTask_ProjectId] ON [ProjectTask];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    DROP INDEX [IX_OrganizationCreationRequest_RequesterStudentId] ON [OrganizationCreationRequest];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    DROP INDEX [IX_OrganizationCreationRequest_Status_RequestedAt] ON [OrganizationCreationRequest];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    DROP INDEX [IX_Notification_StudentId_IsRead_CreatedAt] ON [Notification];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    DROP INDEX [IX_EventRegistration_StudentId] ON [EventRegistration];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    DROP INDEX [IX_Event_StartDate_Title] ON [Event];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    DROP INDEX [IX_AuditLog_ActorStudentId] ON [AuditLog];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    DROP INDEX [IX_AuditLog_EntityType_EntityId] ON [AuditLog];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    DROP INDEX [IX_AuditLog_OccurredAt] ON [AuditLog];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    ALTER TABLE [Student] ADD [TotalPoints] bigint NOT NULL DEFAULT CAST(0 AS bigint);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    UPDATE [Student] SET [TotalPoints] = COALESCE((SELECT SUM(CAST([Points] AS bigint)) FROM [ScoreTransaction] WHERE [ScoreTransaction].[StudentId] = [Student].[StudentId]), 0);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    EXEC(N'CREATE INDEX [IX_University_Name_UniversityId] ON [University] ([Name], [UniversityId]) WHERE [DeletedAt] IS NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    EXEC(N'CREATE INDEX [IX_Student_FirstName_LastName_StudentId] ON [Student] ([FirstName], [LastName], [StudentId]) WHERE [DeletedAt] IS NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    EXEC(N'CREATE INDEX [IX_Student_PreviousRefreshToken] ON [Student] ([PreviousRefreshToken]) WHERE [PreviousRefreshToken] IS NOT NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    EXEC(N'CREATE INDEX [IX_Student_RefreshToken] ON [Student] ([RefreshToken]) WHERE [RefreshToken] IS NOT NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    EXEC(N'CREATE INDEX [IX_Student_Role_StudentId] ON [Student] ([Role], [StudentId]) WHERE [DeletedAt] IS NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    EXEC(N'CREATE INDEX [IX_Student_TotalPoints_StudentId] ON [Student] ([TotalPoints] DESC, [StudentId]) WHERE [DeletedAt] IS NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    EXEC(N'CREATE INDEX [IX_Skill_Category_Name] ON [Skill] ([Category], [Name]) WHERE [DeletedAt] IS NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    CREATE INDEX [IX_ScoreTransaction_StudentId_CreatedAt_TransactionId] ON [ScoreTransaction] ([StudentId], [CreatedAt] DESC, [TransactionId] DESC);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    EXEC(N'CREATE UNIQUE INDEX [IX_ScoreTransaction_TaskCompleted_Once] ON [ScoreTransaction] ([SourceType], [SourceReferenceId]) WHERE [SourceType] = ''TaskCompleted'' AND [SourceReferenceId] IS NOT NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    EXEC(N'CREATE INDEX [IX_ProjectTask_ProjectId_Status_TaskId] ON [ProjectTask] ([ProjectId], [Status], [TaskId]) WHERE [DeletedAt] IS NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    EXEC(N'CREATE INDEX [IX_ProjectApplication_ProjectId_Status_AppliedAt_ApplicationId] ON [ProjectApplication] ([ProjectId], [Status], [AppliedAt], [ApplicationId]) WHERE [DeletedAt] IS NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    EXEC(N'CREATE INDEX [IX_Project_CreatedAt_ProjectId] ON [Project] ([CreatedAt] DESC, [ProjectId] DESC) WHERE [DeletedAt] IS NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    EXEC(N'CREATE INDEX [IX_Project_Status_CreatedAt_ProjectId] ON [Project] ([Status], [CreatedAt] DESC, [ProjectId] DESC) WHERE [DeletedAt] IS NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    EXEC(N'CREATE INDEX [IX_OrganizationCreationRequest_RequesterStudentId_RequestedAt_RequestId] ON [OrganizationCreationRequest] ([RequesterStudentId], [RequestedAt] DESC, [RequestId] DESC) WHERE [DeletedAt] IS NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    EXEC(N'CREATE INDEX [IX_OrganizationCreationRequest_Status_RequestedAt_RequestId] ON [OrganizationCreationRequest] ([Status], [RequestedAt] DESC, [RequestId] DESC) WHERE [DeletedAt] IS NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    CREATE INDEX [IX_Notification_StudentId_CreatedAt_NotificationId] ON [Notification] ([StudentId], [CreatedAt] DESC, [NotificationId] DESC);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    CREATE INDEX [IX_Notification_StudentId_IsRead_CreatedAt_NotificationId] ON [Notification] ([StudentId], [IsRead], [CreatedAt] DESC, [NotificationId] DESC);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    EXEC(N'CREATE INDEX [IX_Faculty_UniversityId_Name] ON [Faculty] ([UniversityId], [Name]) WHERE [DeletedAt] IS NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    CREATE INDEX [IX_EventRegistration_StudentId_RegisteredAt_EventId] ON [EventRegistration] ([StudentId], [RegisteredAt], [EventId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    EXEC(N'CREATE INDEX [IX_Event_IsPublic_StartDate_EventId] ON [Event] ([IsPublic], [StartDate], [EventId]) WHERE [DeletedAt] IS NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    EXEC(N'CREATE INDEX [IX_Event_StartDate_EventId] ON [Event] ([StartDate], [EventId]) WHERE [DeletedAt] IS NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    CREATE INDEX [IX_AuditLog_Action_OccurredAt_AuditLogId] ON [AuditLog] ([Action], [OccurredAt] DESC, [AuditLogId] DESC);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    CREATE INDEX [IX_AuditLog_ActorStudentId_OccurredAt] ON [AuditLog] ([ActorStudentId], [OccurredAt]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    CREATE INDEX [IX_AuditLog_EntityType_EntityId_OccurredAt] ON [AuditLog] ([EntityType], [EntityId], [OccurredAt]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    CREATE INDEX [IX_AuditLog_OccurredAt_AuditLogId] ON [AuditLog] ([OccurredAt] DESC, [AuditLogId] DESC);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261206000836_AddKeysetIndexesAndTotalPoints'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261206000836_AddKeysetIndexesAndTotalPoints', N'11.0.0');
+END;
+
+COMMIT;
+GO
+

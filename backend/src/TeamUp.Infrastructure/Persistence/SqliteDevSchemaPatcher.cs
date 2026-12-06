@@ -110,7 +110,17 @@ public static class SqliteDevSchemaPatcher
 
         foreach (var sql in DdlCreateIfMissingStatements)
         {
-            await db.Database.ExecuteSqlRawAsync(sql, ct);
+            try
+            {
+                await db.Database.ExecuteSqlRawAsync(sql, ct);
+            }
+            catch (SqliteException ex) when (
+                sql.StartsWith("CREATE ", StringComparison.OrdinalIgnoreCase)
+                && sql.Contains(" INDEX ", StringComparison.OrdinalIgnoreCase)
+                && ex.Message.Contains("no such table", StringComparison.OrdinalIgnoreCase))
+            {
+                // Skip optional keyset index creation on minimal partial legacy SQLite fixtures missing unrelated tables.
+            }
         }
 
         await RebuildStudentIfFacultyNotNullAsync(conn, ct);

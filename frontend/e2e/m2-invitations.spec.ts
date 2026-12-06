@@ -91,8 +91,8 @@ test.describe("M2 Project Invitations & Proposals E2E", () => {
     page.on("pageerror", (err) => pageErrors.push(err.message));
 
     await page.goto("/auth/login");
-    await page.getByLabel(/University Email/i).fill("nour@cu.edu.eg");
-    await page.getByLabel(/Password/i).fill(E2E_SEED_PASSWORD);
+    await page.locator('input[name="email"]').fill("nour@cu.edu.eg");
+    await page.locator('input[name="password"]').fill(E2E_SEED_PASSWORD);
     await page.getByRole("button", { name: /^Sign In$/i }).click();
     await page.waitForURL((url) => !url.pathname.startsWith("/auth/login"), { timeout: 15_000 });
 

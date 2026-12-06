@@ -259,8 +259,11 @@ export function EventsDirectoryPage() {
                     <span
                       className="text-xs text-white/55 tabular-nums"
                       title={new Date(ev.startDate).toLocaleString(undefined, {
-                        dateStyle: "medium",
-                        timeStyle: "short",
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
                         timeZoneName: "short",
                       })}
                     >

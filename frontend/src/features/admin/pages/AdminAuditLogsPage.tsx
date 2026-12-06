@@ -213,8 +213,10 @@ export function AdminAuditLogsPage() {
     {
       key: "occurredAt",
       header: "Timestamp",
+      headerClassName: "px-3",
+      cellClassName: "px-3 whitespace-nowrap",
       cell: (row) => (
-        <span className="whitespace-nowrap font-mono text-xs text-[#9ca3af] tabular-nums">
+        <span className="font-mono text-xs text-[#9ca3af] tabular-nums">
           {formatDateTime(row.occurredAt)}
         </span>
       ),
@@ -222,14 +224,20 @@ export function AdminAuditLogsPage() {
     {
       key: "action",
       header: "Action",
-      cell: (row) => <Badge variant="accent">{row.action}</Badge>,
+      headerClassName: "px-3",
+      cellClassName: "px-3",
+      cell: (row) => <Badge variant="accent" size="sm">{row.action}</Badge>,
     },
     {
       key: "target",
       header: "Entity",
-      cellClassName: "whitespace-nowrap",
+      headerClassName: "px-3",
+      cellClassName: "px-3",
       cell: (row) => (
-        <span className="text-xs font-medium text-white">
+        <span
+          title={`${row.entityType} #${row.entityId}`}
+          className="block max-w-[165px] truncate text-xs font-medium text-white"
+        >
           {row.entityType} <span className="font-mono text-[#9ca3af]">#{row.entityId}</span>
         </span>
       ),
@@ -237,9 +245,11 @@ export function AdminAuditLogsPage() {
     {
       key: "actor",
       header: "Administrator",
+      headerClassName: "px-3",
+      cellClassName: "px-3",
       cell: (row) => (
         <div className="text-xs">
-          <p title={row.actorEmail ?? "System"} className="max-w-[200px] truncate text-white/90">
+          <p title={row.actorEmail ?? "System"} className="max-w-[155px] truncate text-white/90">
             {row.actorEmail ?? "System"}
           </p>
         </div>
@@ -248,7 +258,8 @@ export function AdminAuditLogsPage() {
     {
       key: "clientIp",
       header: "Client IP",
-      cellClassName: "whitespace-nowrap",
+      headerClassName: "px-3",
+      cellClassName: "px-3 whitespace-nowrap",
       cell: (row) => (
         <span className="font-mono text-xs text-[#9ca3af]">{row.clientIp ?? "—"}</span>
       ),
@@ -256,7 +267,8 @@ export function AdminAuditLogsPage() {
     {
       key: "diff",
       header: "Details",
-      cellClassName: "whitespace-nowrap",
+      headerClassName: "px-3 text-right",
+      cellClassName: "px-3 text-right whitespace-nowrap",
       cell: (row) => (
         <Button
           size="sm"

@@ -76,7 +76,7 @@ test.describe("M5 Cross-Device Responsiveness & Navbar Audit", () => {
     await page.goto("/");
     const quickSearchBtn = page.getByRole("button", { name: "Quick search command palette" });
     await expect(quickSearchBtn).toBeVisible();
-    await expect(quickSearchBtn).toHaveText("");
+    await expect(quickSearchBtn.locator("kbd")).toBeHidden();
 
     await quickSearchBtn.click();
     const paletteDialog = page.getByRole("dialog", { name: "Global command palette" });
