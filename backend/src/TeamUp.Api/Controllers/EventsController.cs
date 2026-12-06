@@ -17,6 +17,7 @@ public sealed class EventsController(IEventService eventService) : BaseApiContro
 
     [HttpGet("public")]
     [AllowAnonymous]
+    [EndpointSummary("List public campus events (anonymous discovery, meeting links masked)")]
     [ProducesOk<PagedResult<EventDto>>]
     public async Task<IActionResult> GetPublicEvents(
         [FromQuery] EventFilterQuery filter,
@@ -45,20 +46,24 @@ public sealed class EventsController(IEventService eventService) : BaseApiContro
     public async Task<IActionResult> GetMyRegistrations(
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
+        [FromQuery] string? cursor = null,
+        [FromQuery] string? direction = null,
         CancellationToken ct = default)
     {
-        var result = await eventService.GetMyRegistrationsAsync(CurrentStudentId, new PageRequest(page, pageSize), ct);
+        var result = await eventService.GetMyRegistrationsAsync(CurrentStudentId, new PageRequest(page, pageSize, cursor, direction), ct);
         return OkResponse(result);
     }
 
     [HttpGet]
+    [EndpointSummary("List campus events visible to the signed-in user (includes private events for member organizations)")]
     [ProducesOk<PagedResult<EventDto>>]
     public async Task<IActionResult> GetEvents(
         [FromQuery] EventFilterQuery filter,
         CancellationToken ct = default)
     {
         var result = await eventService.GetEventsAsync(
-            filter.Search, filter.OrganizationId, filter.ToPageRequest(), filter.Type, filter.From, filter.To, filter.DeliveryMode, ct);
+            filter.Search, filter.OrganizationId, filter.ToPageRequest(), filter.Type, filter.From, filter.To, filter.DeliveryMode,
+            CurrentStudentId, CurrentUserRole, ct);
         return OkResponse(result);
     }
 
@@ -99,10 +104,10 @@ public sealed class EventsController(IEventService eventService) : BaseApiContro
     #region Sessions
 
     [HttpGet("{id:int}/sessions")]
-    [ProducesOk<IReadOnlyList<EventSessionDto>>, ProducesNotFound]
+    [ProducesOk<IReadOnlyList<EventSessionDto>>, ProducesForbidden, ProducesNotFound]
     public async Task<IActionResult> GetSessions([FromRoute] int id, CancellationToken ct)
     {
-        var result = await eventService.GetSessionsAsync(id, ct);
+        var result = await eventService.GetSessionsAsync(id, CurrentStudentId, CurrentUserRole, ct);
         return OkResponse(result);
     }
 

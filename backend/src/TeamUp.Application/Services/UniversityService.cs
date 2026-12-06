@@ -30,12 +30,26 @@ public sealed class UniversityService(
             query = query.Where(u => u.Name.Contains(term) || u.City.Contains(term) || u.Country.Contains(term));
         }
 
+        var pageSize = page.SafePageSize;
         var total = await query.CountAsync(ct);
+        var useKeyset = page.HasCursor || page.SafePage == 1;
+        var isBackward = page.HasCursor && page.IsBackward;
 
-        var items = await query
-            .OrderBy(u => u.Name)
-            .Skip(page.Skip)
-            .Take(page.SafePageSize)
+        if (page.HasCursor)
+        {
+            var (name, id) = KeysetCursorCodec.DecodeTextId(page.Cursor!);
+#pragma warning disable CA1309 // EF Core translates 2-arg string.Compare to SQL relational < / > on SQL Server and SQLite.
+            query = isBackward
+                ? query.Where(u => string.Compare(u.Name, name) < 0 || (u.Name == name && u.UniversityId < id))
+                : query.Where(u => string.Compare(u.Name, name) > 0 || (u.Name == name && u.UniversityId > id));
+#pragma warning restore CA1309
+        }
+
+        var ordered = isBackward
+            ? query.OrderByDescending(u => u.Name).ThenByDescending(u => u.UniversityId)
+            : query.OrderBy(u => u.Name).ThenBy(u => u.UniversityId);
+
+        var items = await (useKeyset ? ordered.Take(pageSize + 1) : ordered.Skip(page.Skip).Take(pageSize))
             .Select(u => new UniversityDto(
                 u.UniversityId,
                 u.Name,
@@ -46,7 +60,20 @@ public sealed class UniversityService(
                 u.Faculties.Count))
             .ToListAsync(ct);
 
-        return new PagedResult<UniversityDto>(items, page.SafePage, page.SafePageSize, total);
+        if (useKeyset)
+        {
+            var (slice, next, prev, hasNext, hasPrev) = KeysetCursorCodec.FinalizeSlice(
+                items, pageSize, page.HasCursor, isBackward, x => KeysetCursorCodec.EncodeTextId(x.Name, x.UniversityId));
+            return new PagedResult<UniversityDto>(slice, page.SafePage, pageSize, total, next, prev, hasNext, hasPrev);
+        }
+
+        var hasNextLegacy = page.Skip + items.Count < total;
+        var hasPrevLegacy = page.SafePage > 1 && items.Count > 0;
+        return new PagedResult<UniversityDto>(
+            items, page.SafePage, pageSize, total,
+            hasNextLegacy && items.Count > 0 ? KeysetCursorCodec.EncodeTextId(items[^1].Name, items[^1].UniversityId) : null,
+            hasPrevLegacy ? KeysetCursorCodec.EncodeTextId(items[0].Name, items[0].UniversityId) : null,
+            hasNextLegacy, hasPrevLegacy);
     }
 
     public Task<IReadOnlyList<UniversityDetailDto>> GetAcademicCatalogAsync(CancellationToken ct = default) =>

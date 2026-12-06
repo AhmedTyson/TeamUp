@@ -16,10 +16,10 @@ import {
   Badge,
   Button,
   CoverImage,
+  CursorPagination,
   EmptyState,
   ErrorBanner,
   Input,
-  Pagination,
   SearchInput,
   Select,
   SkeletonCard,
@@ -27,7 +27,8 @@ import {
   StatusPill,
 } from "@/components/ui";
 import { useAuth } from "@/features/auth/AuthContext";
-import { useOrganizations } from "@/features/organizations";
+import { useOrganizationLookup } from "@/features/organizations";
+import { useCursorState } from "@/hooks/useCursorState";
 import { EventFormModal } from "../components/EventFormModal";
 import { useEventMutations, useEvents } from "../hooks/useEventHooks";
 
@@ -47,7 +48,7 @@ export function EventsDirectoryPage() {
   const organizationIdParam = params.get("organizationId") ?? "";
   const fromDate = params.get("from") ?? "";
   const toDate = params.get("to") ?? "";
-  const page = Math.max(1, Number(params.get("page") ?? 1) || 1);
+  const cursorState = useCursorState(1);
 
   const [searchDraft, setSearchDraft] = useState(searchParam);
   const [createOpen, setCreateOpen] = useState(false);
@@ -55,8 +56,8 @@ export function EventsDirectoryPage() {
   const { isPlatformAdmin, orgAdminIds } = useAuth();
   const canCreate = isPlatformAdmin || orgAdminIds.length > 0;
 
-  const orgsQuery = useOrganizations({ page: 1, pageSize: 100 });
-  const orgList = orgsQuery.data?.items ?? [];
+  const orgsQuery = useOrganizationLookup();
+  const orgList = orgsQuery.data ?? [];
   const orgFilterOptions = useMemo(
     () =>
       orgList.map((org) => ({
@@ -66,14 +67,14 @@ export function EventsDirectoryPage() {
     [orgList],
   );
 
-  const { data, isLoading, isError, error, refetch } = useEvents({
+  const { data, isLoading, isFetching, isError, error, refetch } = useEvents({
     search: searchParam.trim() || undefined,
     type: typeParam || undefined,
     deliveryMode: deliveryParam || undefined,
     organizationId: organizationIdParam ? Number(organizationIdParam) : undefined,
     from: fromDate || undefined,
     to: toDate || undefined,
-    page,
+    ...cursorState.queryArgs,
     pageSize: 9,
   });
   const mutations = useEventMutations();
@@ -88,15 +89,15 @@ export function EventsDirectoryPage() {
     } else {
       next.delete(key);
     }
-    if (key !== "page") {
-      next.delete("page");
-    }
+    next.delete("page");
+    cursorState.reset();
     setParams(next);
   };
 
   const applyDatePreset = (days: number | null) => {
     const next = new URLSearchParams(params);
     next.delete("page");
+    cursorState.reset();
     if (days === null) {
       next.delete("from");
       next.delete("to");
@@ -299,13 +300,20 @@ export function EventsDirectoryPage() {
           />
         )}
 
-        {data && data.totalPages > 1 && (
-          <Pagination
-            page={data.page}
-            totalPages={data.totalPages}
-            totalCount={data.totalCount}
+        {data && (data.hasNextPage || data.hasPreviousPage || data.totalPages > 1) && (
+          <CursorPagination
+            page={cursorState.page}
             pageSize={data.pageSize}
-            onPageChange={(nextPage) => updateFilter("page", String(nextPage))}
+            itemCount={data.items.length}
+            totalCount={data.totalCount}
+            hasNextPage={Boolean(data.hasNextPage)}
+            hasPreviousPage={Boolean(data.hasPreviousPage) || cursorState.page > 1}
+            nextCursor={data.nextCursor}
+            previousCursor={data.previousCursor}
+            isFetching={isFetching}
+            onNext={cursorState.goNext}
+            onPrevious={cursorState.goPrevious}
+            onFirst={cursorState.reset}
           />
         )}
       </section>

@@ -35,15 +35,45 @@ public sealed class ProjectService(IAppDbContext db, TimeProvider? timeProvider 
         if (skillId.HasValue)
             query = query.Where(p => db.ProjectRequiredSkills.Any(s => s.ProjectId == p.ProjectId && s.SkillId == skillId.Value));
 
+        var pageSize = page.SafePageSize;
         var total = await query.CountAsync(ct);
-        var items = await query.OrderByDescending(p => p.CreatedAt).Skip(page.Skip).Take(page.SafePageSize)
+        var useKeyset = page.HasCursor || page.SafePage == 1;
+        var isBackward = page.HasCursor && page.IsBackward;
+
+        if (page.HasCursor)
+        {
+            var (ts, id) = KeysetCursorCodec.DecodeDateId(page.Cursor!);
+            query = isBackward
+                ? query.Where(p => p.CreatedAt > ts || (p.CreatedAt == ts && p.ProjectId > id))
+                : query.Where(p => p.CreatedAt < ts || (p.CreatedAt == ts && p.ProjectId < id));
+        }
+
+        var ordered = isBackward
+            ? query.OrderBy(p => p.CreatedAt).ThenBy(p => p.ProjectId)
+            : query.OrderByDescending(p => p.CreatedAt).ThenByDescending(p => p.ProjectId);
+
+        var items = await (useKeyset ? ordered.Take(pageSize + 1) : ordered.Skip(page.Skip).Take(pageSize))
             .Select(p => new ProjectListItemDto(p.ProjectId, p.Title, p.Description, p.Status, p.MaxTeamSize,
                 p.Members.Count(m => m.DeletedAt == null), p.CreatorId, p.Creator.FirstName + " " + p.Creator.LastName, p.CreatedAt, p.CoverImageUrl))
             .ToListAsync(ct);
         items = items
             .Select(i => i with { CoverImageUrl = i.CoverImageUrl ?? DefaultCoverCatalog.UrlFor($"project:{i.ProjectId}") })
             .ToList();
-        return new PagedResult<ProjectListItemDto>(items, page.SafePage, page.SafePageSize, total);
+
+        if (useKeyset)
+        {
+            var (slice, next, prev, hasNext, hasPrev) = KeysetCursorCodec.FinalizeSlice(
+                items, pageSize, page.HasCursor, isBackward, x => KeysetCursorCodec.EncodeDateId(x.CreatedAt, x.ProjectId));
+            return new PagedResult<ProjectListItemDto>(slice, page.SafePage, pageSize, total, next, prev, hasNext, hasPrev);
+        }
+
+        var hasNextLegacy = page.Skip + items.Count < total;
+        var hasPrevLegacy = page.SafePage > 1 && items.Count > 0;
+        return new PagedResult<ProjectListItemDto>(
+            items, page.SafePage, pageSize, total,
+            hasNextLegacy && items.Count > 0 ? KeysetCursorCodec.EncodeDateId(items[^1].CreatedAt, items[^1].ProjectId) : null,
+            hasPrevLegacy ? KeysetCursorCodec.EncodeDateId(items[0].CreatedAt, items[0].ProjectId) : null,
+            hasNextLegacy, hasPrevLegacy);
     }
 
     public async Task<ProjectDetailDto> CreateProjectAsync(int studentId, CreateProjectRequest request, CancellationToken ct)

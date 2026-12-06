@@ -88,6 +88,7 @@ export const API_ENDPOINTS = {
 
   organizations: {
     list: `${V1}/organizations`,
+    lookup: `${V1}/organizations/lookup`,
     publicList: `${V1}/organizations/public`,
     publicCategories: `${V1}/organizations/public/categories`,
     publicById: (id: number) => `${V1}/organizations/public/${id}`,

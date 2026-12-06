@@ -49,6 +49,8 @@ export interface LeaderboardEntryDto {
 export interface LeaderboardQueryParams {
   page?: number;
   pageSize?: number;
+  cursor?: string;
+  direction?: "next" | "prev";
 }
 
 export const gamificationApi = {
@@ -62,6 +64,7 @@ export const gamificationApi = {
         params: {
           page: params?.page ?? 1,
           pageSize: params?.pageSize ?? 20,
+          ...(params?.cursor ? { cursor: params.cursor, direction: params.direction } : {}),
         },
         signal,
       },
@@ -79,7 +82,7 @@ export const gamificationApi = {
 
   async getScoreTransactions(
     studentId: number,
-    params?: { page?: number; pageSize?: number },
+    params?: { page?: number; pageSize?: number; cursor?: string; direction?: "next" | "prev" },
     signal?: AbortSignal,
   ): Promise<PagedResult<ScoreTransactionDto>> {
     const res = await apiClient.get<ApiResponse<PagedResult<ScoreTransactionDto>>>(
@@ -88,6 +91,7 @@ export const gamificationApi = {
         params: {
           page: params?.page ?? 1,
           pageSize: params?.pageSize ?? 20,
+          ...(params?.cursor ? { cursor: params.cursor, direction: params.direction } : {}),
         },
         signal,
       },

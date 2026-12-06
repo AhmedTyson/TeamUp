@@ -16,6 +16,7 @@ public sealed class SkillConfig : IEntityTypeConfiguration<Skill>
         builder.Property(x => x.Category).HasMaxLength(50).IsRequired();
         builder.Property(x => x.Description).HasMaxLength(250);
         builder.HasIndex(x => x.Name).IsUnique().HasFilter(Sql.NotDeleted);
+        builder.HasIndex(x => new { x.Category, x.Name }).HasFilter(Sql.NotDeleted);
     }
 }
 
@@ -41,13 +42,15 @@ public sealed class ProjectConfig : IEntityTypeConfiguration<Project>
     {
         builder.HasKey(x => x.ProjectId);
         builder.Property(x => x.Title).HasMaxLength(150).IsRequired();
-        builder.Property(x => x.Description).IsRequired(); // nvarchar(max)
+        builder.Property(x => x.Description).HasMaxLength(5000).IsRequired(); // SEC-02: bounded length prevents oversized payload abuse
         builder.Property(x => x.CreatedAt).HasDefaultValueSql("SYSUTCDATETIME()");
         builder.Property(x => x.Status).HasDefaultValue(ProjectStatus.Recruiting);
         builder.Property(x => x.CoverImageUrl).HasMaxLength(500);
         builder.Property(x => x.RowVersion).IsRowVersion();
         builder.HasOne(x => x.Creator).WithMany().HasForeignKey(x => x.CreatorId);
         builder.HasIndex(x => x.CreatorId);
+        builder.HasIndex(x => new { x.Status, x.CreatedAt, x.ProjectId }).IsDescending(false, true, true).HasFilter(Sql.NotDeleted);
+        builder.HasIndex(x => new { x.CreatedAt, x.ProjectId }).IsDescending(true, true).HasFilter(Sql.NotDeleted);
         builder.ToTable(t => t.HasCheckConstraint("CK_Project_MaxTeamSize", "[MaxTeamSize] >= 1"));
     }
 }
@@ -93,6 +96,7 @@ public sealed class ProjectApplicationConfig : IEntityTypeConfiguration<ProjectA
         builder.HasIndex(x => new { x.ProjectId, x.StudentId }).IsUnique()
             .HasFilter("[DeletedAt] IS NULL AND [Status] = 'Pending'");
         builder.HasIndex(x => x.StudentId);
+        builder.HasIndex(x => new { x.ProjectId, x.Status, x.AppliedAt, x.ApplicationId }).HasFilter(Sql.NotDeleted);
     }
 }
 
@@ -127,7 +131,7 @@ public sealed class ProjectTaskConfig : IEntityTypeConfiguration<ProjectTask>
         builder.Property(x => x.Status).HasDefaultValue(ProjectTaskStatus.Todo);
         builder.HasOne(x => x.Project).WithMany(p => p.Tasks).HasForeignKey(x => x.ProjectId);
         builder.HasOne(x => x.AssignedStudent).WithMany().HasForeignKey(x => x.AssignedStudentId).IsRequired(false);
-        builder.HasIndex(x => x.ProjectId);
+        builder.HasIndex(x => new { x.ProjectId, x.Status, x.TaskId }).HasFilter(Sql.NotDeleted);
         builder.HasIndex(x => x.AssignedStudentId);
     }
 }

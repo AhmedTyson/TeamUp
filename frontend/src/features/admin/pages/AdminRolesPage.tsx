@@ -18,12 +18,12 @@ import {
   Avatar,
   Badge,
   Button,
+  CursorPagination,
   DataTable,
   EmptyState,
   ErrorBanner,
   Input,
   Modal,
-  Pagination,
   SearchInput,
   Select,
   VerifiedStudentBadge,
@@ -31,6 +31,7 @@ import {
   type SelectOption,
 } from "@/components/ui";
 import { useAuth } from "@/features/auth";
+import { useCursorState } from "@/hooks/useCursorState";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { AdminConsoleLayout } from "../components/AdminConsoleLayout";
 import {
@@ -68,9 +69,10 @@ export function AdminRolesPage() {
       ? initialRole
       : "ALL",
   );
-  const [page, setPage] = useState(
-    Math.max(1, Number.parseInt(searchParams.get("page") ?? "1", 10) || 1),
-  );
+  const cursorState = useCursorState(1);
+  const setPage = (next: number) => {
+    if (next <= 1) cursorState.reset();
+  };
   const [pageSize, setPageSize] = useState(10);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingRow, setEditingRow] = useState<AdminStudentDirectoryItem | null>(null);
@@ -88,7 +90,7 @@ export function AdminRolesPage() {
   const studentsQuery = useAdminStudentSearchQuery({
     search: debouncedSearch.trim() || undefined,
     role: roleFilter === "ALL" ? undefined : (roleFilter as UserRole),
-    page,
+    ...cursorState.queryArgs,
     pageSize,
   });
 
@@ -345,19 +347,32 @@ export function AdminRolesPage() {
       />
 
       {studentsQuery.data && (
-        <Pagination
-          page={studentsQuery.data.page}
-          totalPages={studentsQuery.data.totalPages}
-          totalCount={studentsQuery.data.totalCount}
+        <CursorPagination
+          page={cursorState.page}
           pageSize={studentsQuery.data.pageSize}
+          itemCount={studentsQuery.data.items.length}
+          totalCount={studentsQuery.data.totalCount}
+          hasNextPage={Boolean(studentsQuery.data.hasNextPage)}
+          hasPreviousPage={Boolean(studentsQuery.data.hasPreviousPage) || cursorState.page > 1}
+          nextCursor={studentsQuery.data.nextCursor}
+          previousCursor={studentsQuery.data.previousCursor}
+          isFetching={studentsQuery.isFetching}
           pageSizeOptions={[10, 20]}
-          onPageChange={(nextPage) => {
-            setPage(nextPage);
-            syncParams(roleFilter, search, nextPage);
+          onNext={(cursor) => {
+            cursorState.goNext(cursor);
+            syncParams(roleFilter, search, cursorState.page + 1);
+          }}
+          onPrevious={(cursor) => {
+            cursorState.goPrevious(cursor);
+            syncParams(roleFilter, search, Math.max(1, cursorState.page - 1));
+          }}
+          onFirst={() => {
+            cursorState.reset();
+            syncParams(roleFilter, search, 1);
           }}
           onPageSizeChange={(nextSize) => {
             setPageSize(nextSize);
-            setPage(1);
+            cursorState.reset();
             syncParams(roleFilter, search, 1);
           }}
         />

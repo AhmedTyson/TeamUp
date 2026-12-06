@@ -496,13 +496,49 @@ public sealed class AdminService(
         CancellationToken ct = default)
     {
         var query = BuildAuditLogQuery(action, entityType, actorStudentId, from, to, entityId, search);
-
+        var pageSize = page.SafePageSize;
         var total = await query.CountAsync(ct);
+
+        if (page.HasCursor || page.SafePage == 1)
+        {
+            var isBackward = page.HasCursor && page.IsBackward;
+            if (page.HasCursor)
+            {
+                var (ts, id) = KeysetCursorCodec.DecodeDateId(page.Cursor!);
+                query = isBackward
+                    ? query.Where(a => a.OccurredAt > ts || (a.OccurredAt == ts && a.AuditLogId > id))
+                    : query.Where(a => a.OccurredAt < ts || (a.OccurredAt == ts && a.AuditLogId < id));
+            }
+
+            var ordered = isBackward
+                ? query.OrderBy(a => a.OccurredAt).ThenBy(a => a.AuditLogId)
+                : query.OrderByDescending(a => a.OccurredAt).ThenByDescending(a => a.AuditLogId);
+
+            var raw = await ordered
+                .Take(pageSize + 1)
+                .Select(a => new AuditLogDto(
+                    a.AuditLogId,
+                    a.ActorStudentId,
+                    a.ActorEmail,
+                    a.Action,
+                    a.EntityType,
+                    a.EntityId,
+                    a.OldValues,
+                    a.NewValues,
+                    a.ClientIp,
+                    a.OccurredAt))
+                .ToListAsync(ct);
+
+            var (slice, next, prev, hasNext, hasPrev) = KeysetCursorCodec.FinalizeSlice(
+                raw, pageSize, page.HasCursor, isBackward, x => KeysetCursorCodec.EncodeDateId(x.OccurredAt, x.AuditLogId));
+            return new PagedResult<AuditLogDto>(slice, page.SafePage, pageSize, total, next, prev, hasNext, hasPrev);
+        }
+
         var items = await query
             .OrderByDescending(a => a.OccurredAt)
             .ThenByDescending(a => a.AuditLogId)
             .Skip(page.Skip)
-            .Take(page.SafePageSize)
+            .Take(pageSize)
             .Select(a => new AuditLogDto(
                 a.AuditLogId,
                 a.ActorStudentId,
@@ -516,7 +552,13 @@ public sealed class AdminService(
                 a.OccurredAt))
             .ToListAsync(ct);
 
-        return new PagedResult<AuditLogDto>(items, page.SafePage, page.SafePageSize, total);
+        var legacyHasNext = page.Skip + items.Count < total;
+        var legacyHasPrev = page.SafePage > 1 && items.Count > 0;
+        return new PagedResult<AuditLogDto>(
+            items, page.SafePage, pageSize, total,
+            legacyHasNext && items.Count > 0 ? KeysetCursorCodec.EncodeDateId(items[^1].OccurredAt, items[^1].AuditLogId) : null,
+            legacyHasPrev ? KeysetCursorCodec.EncodeDateId(items[0].OccurredAt, items[0].AuditLogId) : null,
+            legacyHasNext, legacyHasPrev);
     }
 
     public async Task<AuditLogFacetsDto> GetAuditLogFacetsAsync(CancellationToken ct = default)
@@ -627,12 +669,28 @@ public sealed class AdminService(
                 || i.ProposedRole.Contains(term));
         }
 
+        var pageSize = page.SafePageSize;
         var total = await query.CountAsync(ct);
-        var rows = await query
-            .OrderByDescending(i => i.CreatedAt)
-            .ThenByDescending(i => i.InvitationId)
-            .Skip(page.Skip)
-            .Take(page.SafePageSize)
+        var useKeyset = page.HasCursor || page.SafePage == 1;
+        var isBackward = page.HasCursor && page.IsBackward;
+
+        if (page.HasCursor)
+        {
+            var (ts, id) = KeysetCursorCodec.DecodeDateId(page.Cursor!);
+            query = isBackward
+                ? query.Where(i => i.CreatedAt > ts || (i.CreatedAt == ts && i.InvitationId > id))
+                : query.Where(i => i.CreatedAt < ts || (i.CreatedAt == ts && i.InvitationId < id));
+        }
+
+        var ordered = isBackward
+            ? query.OrderBy(i => i.CreatedAt).ThenBy(i => i.InvitationId)
+            : query.OrderByDescending(i => i.CreatedAt).ThenByDescending(i => i.InvitationId);
+
+        var pagedQuery = useKeyset
+            ? ordered.Take(pageSize + 1)
+            : ordered.Skip(page.Skip).Take(pageSize);
+
+        var rows = await pagedQuery
             .Select(i => new
             {
                 i.InvitationId,
@@ -662,7 +720,7 @@ public sealed class AdminService(
             })
             .ToListAsync(ct);
 
-        var items = rows.Select(r => new ProjectInvitationDto(
+        var mapped = rows.Select(r => new ProjectInvitationDto(
             r.InvitationId,
             r.ProjectId,
             r.ProjectTitle,
@@ -688,7 +746,20 @@ public sealed class AdminService(
             r.Status == InvitationStatus.Pending && r.ExpiresAt.HasValue && r.ExpiresAt.Value <= now
         )).ToList();
 
-        return new PagedResult<ProjectInvitationDto>(items, page.SafePage, page.SafePageSize, total);
+        if (useKeyset)
+        {
+            var (slice, next, prev, hasNext, hasPrev) = KeysetCursorCodec.FinalizeSlice(
+                mapped, pageSize, page.HasCursor, isBackward, x => KeysetCursorCodec.EncodeDateId(x.CreatedAt, x.InvitationId));
+            return new PagedResult<ProjectInvitationDto>(slice, page.SafePage, pageSize, total, next, prev, hasNext, hasPrev);
+        }
+
+        var invHasNext = page.Skip + mapped.Count < total;
+        var invHasPrev = page.SafePage > 1 && mapped.Count > 0;
+        return new PagedResult<ProjectInvitationDto>(
+            mapped, page.SafePage, pageSize, total,
+            invHasNext && mapped.Count > 0 ? KeysetCursorCodec.EncodeDateId(mapped[^1].CreatedAt, mapped[^1].InvitationId) : null,
+            invHasPrev ? KeysetCursorCodec.EncodeDateId(mapped[0].CreatedAt, mapped[0].InvitationId) : null,
+            invHasNext, invHasPrev);
     }
 
     public async Task<ProjectInvitationDto> AdminCancelInvitationAsync(

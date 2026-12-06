@@ -2,9 +2,8 @@
  * @date 2026-11-22
  * @purpose Read-only Append-Only Score Transactions Ledger table with colored badges for ScoreSourceType.
  */
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { History, Loader2 } from "lucide-react";
-import { useState } from "react";
 import {
   gamificationApi,
   type PagedResult,
@@ -13,13 +12,14 @@ import {
 } from "@/api";
 import {
   Badge,
+  CursorPagination,
   DataTable,
   EmptyState,
   ErrorBanner,
-  Pagination,
   type BadgeVariant,
   type DataTableColumn,
 } from "@/components/ui";
+import { useCursorState } from "@/hooks/useCursorState";
 import { formatDateTime } from "@/lib/formatters";
 import { queryKeys } from "@/lib/queryKeys";
 
@@ -46,21 +46,22 @@ function renderSourcePill(source: ScoreSourceType) {
 }
 
 export function ScoreLedgerTable({ studentId, initialPageData }: ScoreLedgerTableProps) {
-  const [page, setPage] = useState(1);
+  const cursorState = useCursorState(1);
+  const page = cursorState.page;
   const pageSize = 15;
-  const usingInitialPage = page === 1 && initialPageData !== undefined;
+  const usingInitialPage = page === 1 && !cursorState.cursor && initialPageData !== undefined;
 
   const ledgerQuery = useQuery({
-    queryKey: [...queryKeys.gamification.ledger(studentId), page, pageSize],
+    queryKey: [...queryKeys.gamification.ledger(studentId), cursorState.queryArgs, pageSize],
     queryFn: ({ signal }) =>
-      gamificationApi.getScoreTransactions(studentId, { page, pageSize }, signal),
+      gamificationApi.getScoreTransactions(studentId, { ...cursorState.queryArgs, pageSize }, signal),
+    placeholderData: keepPreviousData,
     enabled: studentId > 0 && !usingInitialPage,
   });
 
   const pageData = usingInitialPage ? initialPageData : ledgerQuery.data;
   const items = pageData?.items ?? [];
   const totalCount = pageData?.totalCount ?? 0;
-  const totalPages = pageData?.totalPages ?? 1;
   const isLoading = !usingInitialPage && ledgerQuery.isLoading;
   const isError = !usingInitialPage && ledgerQuery.isError;
 
@@ -156,16 +157,24 @@ export function ScoreLedgerTable({ studentId, initialPageData }: ScoreLedgerTabl
             columns={columns}
             data={items}
             keyExtractor={(row) => row.transactionId}
+            isFetching={!usingInitialPage && ledgerQuery.isFetching}
             caption="Score transactions ledger"
           />
 
-          {totalPages > 1 && (
-            <Pagination
+          {pageData && (pageData.hasNextPage || pageData.hasPreviousPage || pageData.totalPages > 1) && (
+            <CursorPagination
               page={page}
-              totalPages={totalPages}
-              totalCount={totalCount}
               pageSize={pageSize}
-              onPageChange={setPage}
+              itemCount={items.length}
+              totalCount={totalCount}
+              hasNextPage={Boolean(pageData.hasNextPage)}
+              hasPreviousPage={Boolean(pageData.hasPreviousPage) || page > 1}
+              nextCursor={pageData.nextCursor}
+              previousCursor={pageData.previousCursor}
+              isFetching={!usingInitialPage && ledgerQuery.isFetching}
+              onNext={cursorState.goNext}
+              onPrevious={cursorState.goPrevious}
+              onFirst={cursorState.reset}
             />
           )}
         </div>

@@ -139,13 +139,32 @@ public sealed class ProfileService(
         if (isAdmin && query.Role.HasValue)
             dbQuery = dbQuery.Where(s => s.Role == query.Role.Value);
 
+        var pageSize = page.SafePageSize;
         var total = await dbQuery.CountAsync(ct);
+        var useKeyset = page.HasCursor || page.SafePage == 1;
+        var isBackward = page.HasCursor && page.IsBackward;
 
-        var rows = await dbQuery
-            .OrderBy(s => s.FirstName)
-            .ThenBy(s => s.LastName)
-            .Skip(page.Skip)
-            .Take(page.SafePageSize)
+        if (page.HasCursor)
+        {
+            var (first, last, id) = KeysetCursorCodec.DecodeNameId(page.Cursor!);
+#pragma warning disable CA1309 // EF Core translates 2-arg string.Compare to SQL relational < / > on SQL Server and SQLite.
+            dbQuery = isBackward
+                ? dbQuery.Where(s =>
+                    string.Compare(s.FirstName, first) < 0
+                    || (s.FirstName == first && string.Compare(s.LastName, last) < 0)
+                    || (s.FirstName == first && s.LastName == last && s.StudentId < id))
+                : dbQuery.Where(s =>
+                    string.Compare(s.FirstName, first) > 0
+                    || (s.FirstName == first && string.Compare(s.LastName, last) > 0)
+                    || (s.FirstName == first && s.LastName == last && s.StudentId > id));
+#pragma warning restore CA1309
+        }
+
+        var ordered = isBackward
+            ? dbQuery.OrderByDescending(s => s.FirstName).ThenByDescending(s => s.LastName).ThenByDescending(s => s.StudentId)
+            : dbQuery.OrderBy(s => s.FirstName).ThenBy(s => s.LastName).ThenBy(s => s.StudentId);
+
+        var rows = await (useKeyset ? ordered.Take(pageSize + 1) : ordered.Skip(page.Skip).Take(pageSize))
             .Select(s => new
             {
                 s.StudentId,
@@ -181,7 +200,20 @@ public sealed class ProfileService(
             r.City,
             r.IsEmailVerified)).ToList();
 
-        return new PagedResult<StudentCardDto>(items, page.SafePage, page.SafePageSize, total);
+        if (useKeyset)
+        {
+            var (slice, next, prev, hasNext, hasPrev) = KeysetCursorCodec.FinalizeSlice(
+                items, pageSize, page.HasCursor, isBackward, x => KeysetCursorCodec.EncodeNameId(x.FirstName, x.LastName, x.StudentId));
+            return new PagedResult<StudentCardDto>(slice, page.SafePage, pageSize, total, next, prev, hasNext, hasPrev);
+        }
+
+        var hasNextLegacy = page.Skip + items.Count < total;
+        var hasPrevLegacy = page.SafePage > 1 && items.Count > 0;
+        return new PagedResult<StudentCardDto>(
+            items, page.SafePage, pageSize, total,
+            hasNextLegacy && items.Count > 0 ? KeysetCursorCodec.EncodeNameId(items[^1].FirstName, items[^1].LastName, items[^1].StudentId) : null,
+            hasPrevLegacy ? KeysetCursorCodec.EncodeNameId(items[0].FirstName, items[0].LastName, items[0].StudentId) : null,
+            hasNextLegacy, hasPrevLegacy);
     }
 
     public async Task<IReadOnlyList<PublicStudentShowcaseDto>> GetPublicShowcaseAsync(int limit = 6, CancellationToken ct = default)

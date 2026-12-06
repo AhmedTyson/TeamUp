@@ -26,6 +26,13 @@ export interface OrganizationUnit {
   memberCount: number;
 }
 
+export interface OrganizationLookupItem {
+  organizationId: number;
+  name: string;
+  category: string;
+  isRecruiting: boolean;
+}
+
 export interface OrganizationSummary {
   organizationId: number;
   name: string;
@@ -138,6 +145,8 @@ export interface OrganizationListParams extends Record<string, unknown> {
   recruitingOnly?: boolean;
   page?: number;
   pageSize?: number;
+  cursor?: string;
+  direction?: "next" | "prev";
 }
 
 export interface OrganizationPayload {
@@ -247,6 +256,14 @@ export const organizationsApi = {
     const response = await apiClient.get<ApiResponse<PagedResult<OrganizationSummary>>>(
       API_ENDPOINTS.organizations.publicList,
       { params, signal },
+    );
+    return unwrapApiResponse(response);
+  },
+
+  async lookup(signal?: AbortSignal): Promise<OrganizationLookupItem[]> {
+    const response = await apiClient.get<ApiResponse<OrganizationLookupItem[]>>(
+      API_ENDPOINTS.organizations.lookup,
+      { signal },
     );
     return unwrapApiResponse(response);
   },

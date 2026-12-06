@@ -2,7 +2,7 @@
  * @date 2026-11-24
  * @purpose TanStack Query hooks and mutations for organizations, public previews, units, hierarchy, participants, and Kanban recruitment.
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   organizationsApi,
   workspacesApi,
@@ -15,6 +15,7 @@ import {
   type UpdateMemberRolePayload,
 } from "@/api";
 import { useAuth } from "@/features/auth/AuthContext";
+import { QUERY_CACHE } from "@/lib/queryClient";
 import { queryKeys } from "@/lib/queryKeys";
 
 export function useOrganizations(params: OrganizationListParams, enabled = true) {
@@ -25,6 +26,16 @@ export function useOrganizations(params: OrganizationListParams, enabled = true)
       isAuthenticated
         ? organizationsApi.list(params, signal)
         : organizationsApi.publicList(params, signal),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+export function useOrganizationLookup(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.organizations.lookup,
+    queryFn: ({ signal }) => organizationsApi.lookup(signal),
+    ...QUERY_CACHE.CATALOG,
     enabled,
   });
 }

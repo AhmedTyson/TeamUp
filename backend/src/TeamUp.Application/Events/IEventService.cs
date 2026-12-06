@@ -16,6 +16,8 @@ public interface IEventService
         DateTime? from = null,
         DateTime? to = null,
         EventDeliveryMode? deliveryMode = null,
+        int actorStudentId = 0,
+        string? actorRole = null,
         CancellationToken ct = default);
 
     Task<PagedResult<EventDto>> GetPublicEventsAsync(
@@ -33,7 +35,7 @@ public interface IEventService
     Task<EventDto> CreateEventAsync(int actorStudentId, string? actorRole, CreateEventRequest request, CancellationToken ct = default);
     Task<EventDto> UpdateEventAsync(int id, int actorStudentId, string? actorRole, UpdateEventRequest request, CancellationToken ct = default);
     Task DeleteEventAsync(int id, int actorStudentId, string? actorRole, CancellationToken ct = default);
-    Task<IReadOnlyList<EventSessionDto>> GetSessionsAsync(int eventId, CancellationToken ct = default);
+    Task<IReadOnlyList<EventSessionDto>> GetSessionsAsync(int eventId, int actorStudentId = 0, string? actorRole = null, CancellationToken ct = default);
     Task<EventSessionDto> CreateSessionAsync(int eventId, int actorStudentId, string? actorRole, CreateEventSessionRequest request, CancellationToken ct = default);
     Task<EventSessionDto> UpdateSessionAsync(int sessionId, int actorStudentId, string? actorRole, UpdateEventSessionRequest request, CancellationToken ct = default);
     Task DeleteSessionAsync(int sessionId, int actorStudentId, string? actorRole, CancellationToken ct = default);

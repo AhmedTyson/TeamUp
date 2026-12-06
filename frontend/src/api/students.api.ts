@@ -111,6 +111,8 @@ export interface StudentDirectoryQueryParams {
   academicYear?: number;
   page?: number;
   pageSize?: number;
+  cursor?: string;
+  direction?: "next" | "prev";
 }
 
 export const studentsApi = {

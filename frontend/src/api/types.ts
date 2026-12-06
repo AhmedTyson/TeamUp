@@ -16,12 +16,23 @@ export interface ApiResponse<T = undefined> {
   timestamp: string;
 }
 
+export type CursorDirection = "next" | "prev";
+
+export interface CursorQueryParams {
+  cursor?: string;
+  direction?: CursorDirection;
+}
+
 export interface PagedResult<T> {
   items: T[];
   page: number;
   pageSize: number;
   totalCount: number;
   totalPages: number;
+  nextCursor?: string | null;
+  previousCursor?: string | null;
+  hasNextPage?: boolean;
+  hasPreviousPage?: boolean;
 }
 
 export interface HealthStatus {

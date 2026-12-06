@@ -1,9 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight, Plus, Users } from "lucide-react";
 import { PROJECT_STATUSES, projectsApi, skillsApi, type ProjectStatus } from "@/api";
-import { Button, CoverImage, ErrorBanner, Pagination, SearchInput, SpotlightCard, StatusPill } from "@/components/ui";
+import { Button, CoverImage, CursorPagination, ErrorBanner, SearchInput, SkeletonCard, SpotlightCard, StatusPill } from "@/components/ui";
+import { useCursorState } from "@/hooks/useCursorState";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { queryKeys } from "@/lib/queryKeys";
 
 const PROJECT_STATUS_OPTIONS: readonly (ProjectStatus | "")[] = [
@@ -16,12 +18,15 @@ const PROJECT_STATUS_OPTIONS: readonly (ProjectStatus | "")[] = [
 
 export function ProjectsDiscoveryPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const keyword = searchParams.get("keyword") ?? "";
+  const keywordParam = searchParams.get("keyword") ?? "";
+  const [keywordDraft, setKeywordDraft] = useState(keywordParam);
+  const debouncedKeyword = useDebouncedValue(keywordDraft, 300);
   const status = (searchParams.get("status") ?? "") as ProjectStatus | "";
   const skillIdParam = searchParams.get("skillId") ?? "";
   const skillId = /^\d+$/.test(skillIdParam) ? Number(skillIdParam) : undefined;
   const pageParam = searchParams.get("page") ?? "1";
-  const page = /^\d+$/.test(pageParam) ? Math.max(1, Number(pageParam)) : 1;
+  const initialPage = /^\d+$/.test(pageParam) ? Math.max(1, Number(pageParam)) : 1;
+  const cursorState = useCursorState(initialPage);
   const pageSize = 12;
 
   const updateParams = (changes: Record<string, string>) => {
@@ -30,16 +35,20 @@ export function ProjectsDiscoveryPage() {
       if (value) next.set(key, value);
       else next.delete(key);
     }
+    next.delete("page");
+    cursorState.reset();
     setSearchParams(next, { replace: true });
   };
 
+  const keyword = debouncedKeyword.trim();
   const projectsQuery = useQuery({
-    queryKey: queryKeys.projects.list({ keyword, status, skillId, page, pageSize }),
+    queryKey: queryKeys.projects.list({ keyword, status, skillId, ...cursorState.queryArgs, pageSize }),
     queryFn: ({ signal }) =>
       projectsApi.list(
-        { keyword: keyword || undefined, status: status || undefined, skillId, page, pageSize },
+        { keyword: keyword || undefined, status: status || undefined, skillId, ...cursorState.queryArgs, pageSize },
         signal,
       ),
+    placeholderData: keepPreviousData,
   });
   const skillsQuery = useQuery({
     queryKey: queryKeys.skills.list(),
@@ -48,8 +57,6 @@ export function ProjectsDiscoveryPage() {
   });
 
   const items = projectsQuery.data?.items ?? [];
-  const totalPages = Math.max(1, projectsQuery.data?.totalPages ?? 1);
-  const safePage = Math.min(page, totalPages);
   const selectedSkill = useMemo(
     () => skillsQuery.data?.find((skill) => skill.skillId === skillId),
     [skillsQuery.data, skillId],
@@ -75,8 +82,11 @@ export function ProjectsDiscoveryPage() {
       <section className="space-y-5">
         <div className="grid gap-3 rounded-2xl border border-white/10 bg-[#1b1d26] p-4 md:grid-cols-[minmax(0,1fr)_12rem_16rem] md:items-end">
           <SearchInput
-            value={keyword}
-            onChange={(value) => updateParams({ keyword: value, page: "" })}
+            value={keywordDraft}
+            onChange={(value) => {
+              setKeywordDraft(value);
+              updateParams({ keyword: value });
+            }}
             placeholder="Search project ideas…"
           />
           <label className="min-w-0 space-y-1.5 text-[13px] font-medium text-white/80">
@@ -108,7 +118,13 @@ export function ProjectsDiscoveryPage() {
 
         {projectsQuery.isError && <ErrorBanner error={projectsQuery.error} onRetry={() => void projectsQuery.refetch()} />}
         {skillsQuery.isError && <ErrorBanner error={skillsQuery.error} title="Could not load skill filters" />}
-        {projectsQuery.isLoading && <p role="status" className="text-sm text-white/60">Loading projects…</p>}
+        {projectsQuery.isLoading && (
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Loading projects">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <SkeletonCard key={`proj-sk-${idx}`} />
+            ))}
+          </div>
+        )}
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {items.map((project) => {
             const capacity = project.maxTeamSize > 0
@@ -176,15 +192,25 @@ export function ProjectsDiscoveryPage() {
         {!projectsQuery.isLoading && !projectsQuery.isError && items.length === 0 && (
           <p className="rounded-2xl border border-dashed border-white/15 p-8 text-center text-sm text-white/55">No projects match your filters.</p>
         )}
-        {projectsQuery.data && projectsQuery.data.totalPages > 1 && (
-          <Pagination
-            page={safePage}
-            totalPages={totalPages}
-            totalCount={projectsQuery.data.totalCount}
-            pageSize={pageSize}
-            onPageChange={(nextPage) => updateParams({ page: String(nextPage) })}
-          />
-        )}
+        {projectsQuery.data &&
+          (projectsQuery.data.hasNextPage ||
+            projectsQuery.data.hasPreviousPage ||
+            projectsQuery.data.totalPages > 1) && (
+            <CursorPagination
+              page={cursorState.page}
+              pageSize={pageSize}
+              itemCount={items.length}
+              totalCount={projectsQuery.data.totalCount}
+              hasNextPage={Boolean(projectsQuery.data.hasNextPage)}
+              hasPreviousPage={Boolean(projectsQuery.data.hasPreviousPage) || cursorState.page > 1}
+              nextCursor={projectsQuery.data.nextCursor}
+              previousCursor={projectsQuery.data.previousCursor}
+              isFetching={projectsQuery.isFetching}
+              onNext={cursorState.goNext}
+              onPrevious={cursorState.goPrevious}
+              onFirst={cursorState.reset}
+            />
+          )}
       </section>
     </div>
   );

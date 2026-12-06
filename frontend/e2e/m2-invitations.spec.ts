@@ -6,6 +6,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 const SCREENSHOT_DIR = process.env.TEAMUP_E2E_SCREENSHOT_DIR;
+const E2E_SEED_PASSWORD = process.env.VITE_DEV_SEED_PASSWORD ?? "E2e-Local-Only-Seed-2026!";
 
 async function capture(page: Page, filename: string) {
   if (!SCREENSHOT_DIR) return;
@@ -89,16 +90,22 @@ test.describe("M2 Project Invitations & Proposals E2E", () => {
     const pageErrors: string[] = [];
     page.on("pageerror", (err) => pageErrors.push(err.message));
 
-    await loginAs(page, /Student/i);
+    await page.goto("/auth/login");
+    await page.getByLabel(/University Email/i).fill("nour@cu.edu.eg");
+    await page.getByLabel(/Password/i).fill(E2E_SEED_PASSWORD);
+    await page.getByRole("button", { name: /^Sign In$/i }).click();
+    await page.waitForURL((url) => !url.pathname.startsWith("/auth/login"), { timeout: 15_000 });
 
-    // Student dashboard shows Pending Invites KPI card
+    // Student dashboard shows Pending Invites KPI card & loaded strip
     await page.goto("/dashboard/student");
     await expect(page.getByText(/Pending Invites/i)).toBeVisible();
+    await expect(page.getByText(/Lvl \d+/i).first()).toBeVisible();
     await capture(page, "08-student-dashboard-invitations.png");
 
-    // Navigate to /projects/invitations and test filter pills + URL sync
+    // Navigate to /projects/invitations and wait for data to load
     await page.goto("/projects/invitations");
     await expect(page.getByRole("heading", { name: /Project Invitations/i })).toBeVisible();
+    await expect(page.getByText(/Cairo Smart Metro|No project invitations/i).first()).toBeVisible();
     await capture(page, "09-student-invitations-inbox.png");
 
     await page.getByRole("button", { name: /^Pending/i }).click();

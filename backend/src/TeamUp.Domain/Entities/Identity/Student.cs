@@ -11,6 +11,8 @@ public class Student : BaseEntity
     public string FirstName { get; set; } = null!;
     public string LastName { get; set; } = null!;
     public int AcademicYear { get; set; }
+    /// <summary>Denormalized XP sum maintained atomically alongside append-only ScoreTransactions for O(log N) keyset leaderboard seeks.</summary>
+    public long TotalPoints { get; set; }
     public UserRole Role { get; set; } = UserRole.Student;
     public Guid SecurityStamp { get; set; } = Guid.NewGuid();
     public bool ShowEmailInDirectory { get; set; }

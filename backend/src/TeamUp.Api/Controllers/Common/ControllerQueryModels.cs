@@ -1,5 +1,5 @@
-// Date: 2026-11-27
-// Purpose: Typed [FromQuery] filter parameter records preserving exact flat camelCase query-string & OpenAPI 3.2 parameter names.
+// Date: 2026-12-06
+// Purpose: Typed [FromQuery] filter parameter records supporting opaque keyset cursor navigation alongside backward-compatible flat camelCase query parameters.
 
 using Microsoft.AspNetCore.Mvc;
 using TeamUp.Application.Common;
@@ -15,9 +15,11 @@ public sealed record EventFilterQuery(
     [property: FromQuery(Name = "to")] DateTime? To = null,
     [property: FromQuery(Name = "deliveryMode")] EventDeliveryMode? DeliveryMode = null,
     [property: FromQuery(Name = "page")] int Page = 1,
-    [property: FromQuery(Name = "pageSize")] int PageSize = 20)
+    [property: FromQuery(Name = "pageSize")] int PageSize = 20,
+    [property: FromQuery(Name = "cursor")] string? Cursor = null,
+    [property: FromQuery(Name = "direction")] string? Direction = null)
 {
-    public PageRequest ToPageRequest() => new(Page, PageSize);
+    public PageRequest ToPageRequest() => new(Page, PageSize, Cursor, Direction);
 }
 
 public sealed record OrganizationFilterQuery(
@@ -27,9 +29,11 @@ public sealed record OrganizationFilterQuery(
     [property: FromQuery(Name = "universityId")] int? UniversityId = null,
     [property: FromQuery(Name = "recruitingOnly")] bool? RecruitingOnly = null,
     [property: FromQuery(Name = "page")] int Page = 1,
-    [property: FromQuery(Name = "pageSize")] int PageSize = 20)
+    [property: FromQuery(Name = "pageSize")] int PageSize = 20,
+    [property: FromQuery(Name = "cursor")] string? Cursor = null,
+    [property: FromQuery(Name = "direction")] string? Direction = null)
 {
-    public PageRequest ToPageRequest() => new(Page, PageSize);
+    public PageRequest ToPageRequest() => new(Page, PageSize, Cursor, Direction);
 }
 
 public sealed record AuditLogFilterQuery(
@@ -41,9 +45,11 @@ public sealed record AuditLogFilterQuery(
     [property: FromQuery(Name = "from")] DateTime? From = null,
     [property: FromQuery(Name = "to")] DateTime? To = null,
     [property: FromQuery(Name = "entityId")] string? EntityId = null,
-    [property: FromQuery(Name = "search")] string? Search = null)
+    [property: FromQuery(Name = "search")] string? Search = null,
+    [property: FromQuery(Name = "cursor")] string? Cursor = null,
+    [property: FromQuery(Name = "direction")] string? Direction = null)
 {
-    public PageRequest ToPageRequest() => new(Page, PageSize);
+    public PageRequest ToPageRequest() => new(Page, PageSize, Cursor, Direction);
 }
 
 public sealed record AdminInvitationFilterQuery(
@@ -52,7 +58,9 @@ public sealed record AdminInvitationFilterQuery(
     [property: FromQuery(Name = "studentId")] int? StudentId = null,
     [property: FromQuery(Name = "search")] string? Search = null,
     [property: FromQuery(Name = "page")] int Page = 1,
-    [property: FromQuery(Name = "pageSize")] int PageSize = 20)
+    [property: FromQuery(Name = "pageSize")] int PageSize = 20,
+    [property: FromQuery(Name = "cursor")] string? Cursor = null,
+    [property: FromQuery(Name = "direction")] string? Direction = null)
 {
-    public PageRequest ToPageRequest() => new(Page, PageSize);
+    public PageRequest ToPageRequest() => new(Page, PageSize, Cursor, Direction);
 }

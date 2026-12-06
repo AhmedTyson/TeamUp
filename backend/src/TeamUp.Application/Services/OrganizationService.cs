@@ -41,6 +41,48 @@ public sealed class OrganizationService(
             .ToListAsync(ct);
     }
 
+    public async Task<IReadOnlyList<OrganizationSummaryDto>> GetOrganizationsByIdsAsync(
+        IReadOnlyCollection<int> organizationIds, CancellationToken ct = default)
+    {
+        var ids = organizationIds.Where(id => id > 0).Distinct().Take(200).ToArray();
+        if (ids.Length == 0)
+            return [];
+
+        var items = await db.Organizations.AsNoTracking()
+            .Where(x => ids.Contains(x.OrganizationId))
+            .OrderByDescending(x => x.IsRecruiting).ThenBy(x => x.Name).ThenBy(x => x.OrganizationId)
+            .Select(x => new OrganizationSummaryDto(
+                x.OrganizationId,
+                x.Name,
+                x.Description,
+                x.Category,
+                x.LogoUrl,
+                db.OrganizationMembers.Count(m => m.OrganizationId == x.OrganizationId),
+                x.Scope,
+                x.UniversityId,
+                x.University != null ? x.University.Name : null,
+                x.City,
+                x.CoverImageUrl,
+                x.WebsiteUrl,
+                x.IsRecruiting,
+                x.CurrentSeasonName,
+                db.OrganizationUnits.Count(u => u.OrganizationId == x.OrganizationId)))
+            .ToListAsync(ct);
+
+        return items
+            .Select(i => i with { CoverImageUrl = i.CoverImageUrl ?? DefaultCoverCatalog.UrlFor($"org:{i.OrganizationId}") })
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<OrganizationLookupDto>> GetOrganizationLookupAsync(CancellationToken ct = default)
+    {
+        return await db.Organizations.AsNoTracking()
+            .OrderBy(x => x.Name).ThenBy(x => x.OrganizationId)
+            .Take(500)
+            .Select(x => new OrganizationLookupDto(x.OrganizationId, x.Name, x.Category, x.IsRecruiting))
+            .ToListAsync(ct);
+    }
+
     public async Task<PagedResult<OrganizationSummaryDto>> GetOrganizationsAsync(
         string? search,
         string? category,
@@ -76,12 +118,35 @@ public sealed class OrganizationService(
         if (recruitingOnly == true)
             query = query.Where(x => x.IsRecruiting);
 
+        var pageSize = page.SafePageSize;
         var total = await query.CountAsync(ct);
-        var items = await query
-            .OrderByDescending(x => x.IsRecruiting)
-            .ThenBy(x => x.Name)
-            .Skip(page.Skip)
-            .Take(page.SafePageSize)
+        var useKeyset = page.HasCursor || page.SafePage == 1;
+        var isBackward = page.HasCursor && page.IsBackward;
+
+        if (page.HasCursor)
+        {
+            var (flag, name, cursorId) = KeysetCursorCodec.DecodeFlagTextId(page.Cursor!);
+#pragma warning disable CA1309 // EF Core translates 2-arg string.Compare to SQL relational < / > on SQL Server and SQLite.
+            if (isBackward)
+            {
+                query = flag
+                    ? query.Where(x => x.IsRecruiting && (string.Compare(x.Name, name) < 0 || (x.Name == name && x.OrganizationId < cursorId)))
+                    : query.Where(x => x.IsRecruiting || (!x.IsRecruiting && (string.Compare(x.Name, name) < 0 || (x.Name == name && x.OrganizationId < cursorId))));
+            }
+            else
+            {
+                query = flag
+                    ? query.Where(x => !x.IsRecruiting || (x.IsRecruiting && (string.Compare(x.Name, name) > 0 || (x.Name == name && x.OrganizationId > cursorId))))
+                    : query.Where(x => !x.IsRecruiting && (string.Compare(x.Name, name) > 0 || (x.Name == name && x.OrganizationId > cursorId)));
+            }
+#pragma warning restore CA1309
+        }
+
+        var ordered = isBackward
+            ? query.OrderBy(x => x.IsRecruiting).ThenByDescending(x => x.Name).ThenByDescending(x => x.OrganizationId)
+            : query.OrderByDescending(x => x.IsRecruiting).ThenBy(x => x.Name).ThenBy(x => x.OrganizationId);
+
+        var items = await (useKeyset ? ordered.Take(pageSize + 1) : ordered.Skip(page.Skip).Take(pageSize))
             .Select(x => new OrganizationSummaryDto(
                 x.OrganizationId,
                 x.Name,
@@ -99,11 +164,29 @@ public sealed class OrganizationService(
                 x.CurrentSeasonName,
                 db.OrganizationUnits.Count(u => u.OrganizationId == x.OrganizationId)))
             .ToListAsync(ct);
+
+        string? nextCursor = null;
+        string? prevCursor = null;
+        bool hasNext;
+        bool hasPrev;
+        if (useKeyset)
+        {
+            (items, nextCursor, prevCursor, hasNext, hasPrev) = KeysetCursorCodec.FinalizeSlice(
+                items, pageSize, page.HasCursor, isBackward, x => KeysetCursorCodec.EncodeFlagTextId(x.IsRecruiting, x.Name, x.OrganizationId));
+        }
+        else
+        {
+            hasNext = page.Skip + items.Count < total;
+            hasPrev = page.SafePage > 1 && items.Count > 0;
+            nextCursor = hasNext && items.Count > 0 ? KeysetCursorCodec.EncodeFlagTextId(items[^1].IsRecruiting, items[^1].Name, items[^1].OrganizationId) : null;
+            prevCursor = hasPrev ? KeysetCursorCodec.EncodeFlagTextId(items[0].IsRecruiting, items[0].Name, items[0].OrganizationId) : null;
+        }
+
         items = items
             .Select(i => i with { CoverImageUrl = i.CoverImageUrl ?? DefaultCoverCatalog.UrlFor($"org:{i.OrganizationId}") })
             .ToList();
 
-        return new PagedResult<OrganizationSummaryDto>(items, page.SafePage, page.SafePageSize, total);
+        return new PagedResult<OrganizationSummaryDto>(items, page.SafePage, pageSize, total, nextCursor, prevCursor, hasNext, hasPrev);
     }
 
     public Task<OrganizationDetailDto> GetOrganizationByIdAsync(
@@ -124,13 +207,18 @@ public sealed class OrganizationService(
         var members = await LoadMembersCoreAsync(id, includeMemberEmails, viewerStudentId, viewerRole, ct);
         var units = await GetUnitsAsync(id, ct);
 
+        var canSeePrivateEvents = includeMemberEmails && (
+            string.Equals(viewerRole, nameof(UserRole.PlatformAdmin), StringComparison.OrdinalIgnoreCase)
+            || (viewerStudentId > 0 && members.Any(m => m.StudentId == viewerStudentId)));
+
         var eventsQuery = db.Events.AsNoTracking()
             .Where(x => x.OrganizationId == id);
-        if (!includeMemberEmails)
+        if (!canSeePrivateEvents)
             eventsQuery = eventsQuery.Where(x => x.IsPublic);
 
         var events = await eventsQuery
-            .OrderBy(x => x.StartDate)
+            .OrderBy(x => x.StartDate).ThenBy(x => x.EventId)
+            .Take(200)
             .Select(x => new OrganizationEventSummaryDto(
                 x.EventId, x.Title, x.Type, x.Location, x.StartDate, x.EndDate, x.DeliveryMode, x.IsPublic))
             .ToListAsync(ct);
@@ -298,7 +386,8 @@ public sealed class OrganizationService(
 
         return await db.OrganizationMembers.AsNoTracking()
             .Where(x => x.OrganizationId == organizationId)
-            .OrderBy(x => x.HierarchyTier).ThenBy(x => x.Role).ThenBy(x => x.JoinedAt)
+            .OrderBy(x => x.HierarchyTier).ThenBy(x => x.Role).ThenBy(x => x.JoinedAt).ThenBy(x => x.StudentId)
+            .Take(500)
             .Select(x => new OrganizationMemberDto(
                 x.StudentId,
                 x.Student.FirstName,
@@ -345,13 +434,30 @@ public sealed class OrganizationService(
         }
 
         var oldRole = member.Role;
+        var oldTier = member.HierarchyTier;
+        var wasAdmin = OrganizationRoles.IsAdminRole(oldRole) || oldTier == OrganizationHierarchyTier.HighBoard;
         var nextRole = request.Role.Trim();
+        var nextTier = request.HierarchyTier ?? OrganizationRoles.GetHierarchyTier(nextRole);
+        var isStillAdmin = OrganizationRoles.IsAdminRole(nextRole) || nextTier == OrganizationHierarchyTier.HighBoard;
         // Business rule: demoting the last administrator out of every admin role orphans the org.
-        if (!OrganizationRoles.IsAdminRole(nextRole))
+        if (!isStillAdmin)
             await EnsureNotLastAdminAsync(organizationId, member, ct);
         member.Role = nextRole;
-        member.HierarchyTier = request.HierarchyTier ?? OrganizationRoles.GetHierarchyTier(nextRole);
+        member.HierarchyTier = nextTier;
+
+        // SEC-22: Revoke active tokens when demoting an organization administrator.
+        var demotedFromAdmin = wasAdmin && !isStillAdmin;
+        if (demotedFromAdmin)
+        {
+            member.Student.SecurityStamp = Guid.NewGuid();
+            member.Student.RefreshToken = null;
+            member.Student.RefreshTokenExpiresAt = null;
+        }
+
         await db.SaveChangesAsync(ct);
+
+        if (demotedFromAdmin)
+            stampValidator.Invalidate(studentId);
 
         await auditLog.RecordAsync(
             "OrganizationMemberRoleChanged",
@@ -381,16 +487,38 @@ public sealed class OrganizationService(
         if (actorStudentId != studentId)
             await orgAuth.EnsureCanManageOrganizationAsync(organizationId, actorStudentId, actorRole, ct);
 
-        var member = await db.OrganizationMembers.FirstOrDefaultAsync(
-            x => x.OrganizationId == organizationId && x.StudentId == studentId, ct)
+        var member = await db.OrganizationMembers
+            .Include(x => x.Student)
+            .FirstOrDefaultAsync(x => x.OrganizationId == organizationId && x.StudentId == studentId, ct)
             ?? throw new NotFoundException("The requested organization member was not found.");
 
         // Business rule: an org can never lose its last administrator, otherwise nobody can
         // manage it (events, members, recruitment) and it is orphaned until a PlatformAdmin steps in.
         await EnsureNotLastAdminAsync(organizationId, member, ct);
 
+        var removedAdmin = OrganizationRoles.IsAdminRole(member.Role) || member.HierarchyTier == OrganizationHierarchyTier.HighBoard;
+        var removedRole = member.Role;
+        if (removedAdmin && member.Student is not null)
+        {
+            // SEC-22: Immediately invalidate active tokens when removing an org administrator.
+            member.Student.SecurityStamp = Guid.NewGuid();
+            member.Student.RefreshToken = null;
+            member.Student.RefreshTokenExpiresAt = null;
+        }
+
         db.OrganizationMembers.Remove(member);
         await db.SaveChangesAsync(ct);
+
+        if (removedAdmin)
+            stampValidator.Invalidate(studentId);
+
+        await auditLog.RecordAsync(
+            "OrganizationMemberRemoved",
+            "OrganizationMember",
+            $"{organizationId}:{studentId}",
+            oldValues: new { Role = removedRole, member.HierarchyTier },
+            actorStudentIdOverride: actorStudentId > 0 ? actorStudentId : null,
+            ct: ct);
     }
 
     private async Task EnsureNotLastAdminAsync(int organizationId, OrganizationMember target, CancellationToken ct)
@@ -530,16 +658,19 @@ public sealed class OrganizationService(
             .Distinct()
             .CountAsync(ct);
 
-        var highBoard = members
-            .Where(m => m.HierarchyTier == OrganizationHierarchyTier.HighBoard || OrganizationRoles.IsAdminRole(m.Role))
-            .ToList();
-        var committeeLeadership = members
-            .Where(m => !highBoard.Contains(m)
-                && (m.HierarchyTier == OrganizationHierarchyTier.CommitteeLeadership || OrganizationRoles.IsCommitteeLeaderRole(m.Role)))
-            .ToList();
-        var organizingCrew = members
-            .Where(m => !highBoard.Contains(m) && !committeeLeadership.Contains(m))
-            .ToList();
+        // Single O(N) partition pass across members (avoids repeated List.Contains O(N^2) scans).
+        var highBoard = new List<OrganizationMemberDto>();
+        var committeeLeadership = new List<OrganizationMemberDto>();
+        var organizingCrew = new List<OrganizationMemberDto>();
+        foreach (var member in members)
+        {
+            if (member.HierarchyTier == OrganizationHierarchyTier.HighBoard || OrganizationRoles.IsAdminRole(member.Role))
+                highBoard.Add(member);
+            else if (member.HierarchyTier == OrganizationHierarchyTier.CommitteeLeadership || OrganizationRoles.IsCommitteeLeaderRole(member.Role))
+                committeeLeadership.Add(member);
+            else
+                organizingCrew.Add(member);
+        }
 
         return new OrganizationHierarchyDto(
             org.OrganizationId,
@@ -553,10 +684,10 @@ public sealed class OrganizationService(
     }
 
     public async Task<IReadOnlyList<OrganizationParticipantDto>> GetParticipantsAsync(
-        int organizationId, CancellationToken ct = default)
+        int organizationId, int actorStudentId = 0, string? actorRole = null, CancellationToken ct = default)
     {
-        if (!await db.Organizations.AsNoTracking().AnyAsync(o => o.OrganizationId == organizationId, ct))
-            throw new NotFoundException($"Organization with ID {organizationId} was not found.");
+        // SEC-05: Restrict participant activity roster to authorized managers of this organization (or PlatformAdmin).
+        await orgAuth.EnsureCanManageOrganizationAsync(organizationId, actorStudentId, actorRole, ct);
 
         // Aggregate in SQL, not in memory: this used to load every confirmed registration row for
         // every event the org has ever run, which grows without bound as the org's history grows.
@@ -635,6 +766,7 @@ public sealed class OrganizationService(
             .OrderByDescending(p => p.SessionsAttendedCount)
             .ThenByDescending(p => p.EventsRegisteredCount)
             .ThenBy(p => p.FirstName)
+            .Take(500)
             .ToList();
     }
 
@@ -687,7 +819,8 @@ public sealed class OrganizationService(
             query = query.Where(x => x.OrganizationUnitId == managedUnitId.Value);
 
         return await query
-            .OrderByDescending(x => x.AppliedAt)
+            .OrderByDescending(x => x.AppliedAt).ThenByDescending(x => x.ApplicationId)
+            .Take(500)
             .Select(x => new MembershipApplicationDto(
                 x.ApplicationId,
                 x.OrganizationId,
@@ -771,13 +904,33 @@ public sealed class OrganizationService(
         int organizationId, int applicationId, int actorStudentId, string? actorRole,
         UpdateApplicationStageRequest request, CancellationToken ct = default)
     {
-        var existingUnitId = await db.MembershipApplications.AsNoTracking()
+        var existingApp = await db.MembershipApplications.AsNoTracking()
             .Where(a => a.OrganizationId == organizationId && a.ApplicationId == applicationId)
-            .Select(a => a.OrganizationUnitId)
+            .Select(a => new { a.ApplicationId, a.OrganizationUnitId })
             .FirstOrDefaultAsync(ct);
 
-        await orgAuth.EnsureCanReviewRecruitmentAsync(
-            organizationId, actorStudentId, actorRole, request.OrganizationUnitId ?? existingUnitId, ct);
+        if (existingApp is null)
+        {
+            await orgAuth.EnsureCanReviewRecruitmentAsync(organizationId, actorStudentId, actorRole, targetUnitId: null, ct);
+            throw new NotFoundException("Membership application was not found.");
+        }
+
+        // SEC-01: Authorize against the application's EXISTING unit first so a committee head cannot hijack
+        // another unit's application or a General Track (null unit) application via request.OrganizationUnitId.
+        var (isFullOrgManager, isHrReviewer, managedUnitId) = await orgAuth.EnsureCanReviewRecruitmentAsync(
+            organizationId, actorStudentId, actorRole, existingApp.OrganizationUnitId, ct);
+
+        if (!isFullOrgManager && !isHrReviewer)
+        {
+            if (!existingApp.OrganizationUnitId.HasValue || existingApp.OrganizationUnitId != managedUnitId)
+                throw new ForbiddenException("Committee heads may only review applications assigned to their own chapter or committee.");
+
+            if (request.OrganizationUnitId.HasValue && request.OrganizationUnitId.Value != existingApp.OrganizationUnitId.Value)
+                throw new ForbiddenException("Committee heads cannot reassign applications to a different chapter or committee.");
+
+            if (request.Stage is RecruitmentStage.Accepted or RecruitmentStage.Rejected)
+                throw new ForbiddenException("Only High Board or HR leadership may record final acceptance or rejection decisions.");
+        }
 
         return await TransitionApplicationStageCoreAsync(
             organizationId,
@@ -1078,19 +1231,64 @@ public sealed class OrganizationService(
                 || x.RequesterStudent.Email.Contains(term));
         }
 
+        var pageSize = page.SafePageSize;
         var total = await query.CountAsync(ct);
-        var items = await query
-            .OrderBy(x => x.Status == ApplicationStatus.Pending ? 0 : 1)
-            .ThenByDescending(x => x.RequestedAt)
-            .Skip(page.Skip)
-            .Take(page.SafePageSize)
+        var useKeyset = page.HasCursor || page.SafePage == 1;
+        var isBackward = page.HasCursor && page.IsBackward;
+
+        if (page.HasCursor)
+        {
+            var (rank, tsUtc, cursorId) = KeysetCursorCodec.DecodeRankDateId(page.Cursor!);
+            if (isBackward)
+            {
+                query = rank == 0
+                    ? query.Where(x => x.Status == ApplicationStatus.Pending && (x.RequestedAt > tsUtc || (x.RequestedAt == tsUtc && x.RequestId > cursorId)))
+                    : query.Where(x => x.Status == ApplicationStatus.Pending || (x.Status != ApplicationStatus.Pending && (x.RequestedAt > tsUtc || (x.RequestedAt == tsUtc && x.RequestId > cursorId))));
+            }
+            else
+            {
+                query = rank == 0
+                    ? query.Where(x => x.Status != ApplicationStatus.Pending || (x.Status == ApplicationStatus.Pending && (x.RequestedAt < tsUtc || (x.RequestedAt == tsUtc && x.RequestId < cursorId))))
+                    : query.Where(x => x.Status != ApplicationStatus.Pending && (x.RequestedAt < tsUtc || (x.RequestedAt == tsUtc && x.RequestId < cursorId)));
+            }
+        }
+
+        var ordered = isBackward
+            ? query.OrderByDescending(x => x.Status == ApplicationStatus.Pending ? 0 : 1).ThenBy(x => x.RequestedAt).ThenBy(x => x.RequestId)
+            : query.OrderBy(x => x.Status == ApplicationStatus.Pending ? 0 : 1).ThenByDescending(x => x.RequestedAt).ThenByDescending(x => x.RequestId);
+
+        var items = await (useKeyset ? ordered.Take(pageSize + 1) : ordered.Skip(page.Skip).Take(pageSize))
             .ToListAsync(ct);
+
+        string? nextCursor = null;
+        string? prevCursor = null;
+        bool hasNext;
+        bool hasPrev;
+        static string EncodeProposalCursor(OrganizationCreationRequest r) =>
+            KeysetCursorCodec.EncodeRankDateId(r.Status == ApplicationStatus.Pending ? 0 : 1, r.RequestedAt, r.RequestId);
+
+        if (useKeyset)
+        {
+            (items, nextCursor, prevCursor, hasNext, hasPrev) = KeysetCursorCodec.FinalizeSlice(
+                items, pageSize, page.HasCursor, isBackward, EncodeProposalCursor);
+        }
+        else
+        {
+            hasNext = page.Skip + items.Count < total;
+            hasPrev = page.SafePage > 1 && items.Count > 0;
+            nextCursor = hasNext && items.Count > 0 ? EncodeProposalCursor(items[^1]) : null;
+            prevCursor = hasPrev ? EncodeProposalCursor(items[0]) : null;
+        }
 
         return new PagedResult<OrganizationCreationRequestDto>(
             items.Select(MapCreationRequestDto).ToList(),
             page.SafePage,
-            page.SafePageSize,
-            total);
+            pageSize,
+            total,
+            nextCursor,
+            prevCursor,
+            hasNext,
+            hasPrev);
     }
 
     public async Task<OrganizationCreationRequestDto> ReviewOrganizationCreationRequestAsync(

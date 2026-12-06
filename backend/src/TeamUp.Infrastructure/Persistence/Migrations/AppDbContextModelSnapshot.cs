@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261205232204_HardenProjectInvitationsSchema";
+    public override string LastMigrationId => "20261206000836_AddKeysetIndexesAndTotalPoints";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -74,11 +74,15 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("AuditLogId");
 
-                b.HasIndex("ActorStudentId");
+                b.HasIndex("ActorStudentId", "OccurredAt");
 
-                b.HasIndex("OccurredAt");
+                b.HasIndex("OccurredAt", "AuditLogId")
+                    .IsDescending();
 
-                b.HasIndex("EntityType", "EntityId");
+                b.HasIndex("Action", "OccurredAt", "AuditLogId")
+                    .IsDescending(false, true, true);
+
+                b.HasIndex("EntityType", "EntityId", "OccurredAt");
 
                 b.ToTable("AuditLog");
             });
@@ -214,7 +218,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("OrganizationId", "StartDate")
                     .HasFilter("[DeletedAt] IS NULL");
 
-                b.HasIndex("StartDate", "Title")
+                b.HasIndex("StartDate", "EventId")
+                    .HasFilter("[DeletedAt] IS NULL");
+
+                b.HasIndex("IsPublic", "StartDate", "EventId")
                     .HasFilter("[DeletedAt] IS NULL");
 
                 b.ToTable("Event", t =>
@@ -255,9 +262,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("EventId", "StudentId");
 
-                b.HasIndex("StudentId");
-
                 b.HasIndex("EventId", "Status", "RegisteredAt");
+
+                b.HasIndex("StudentId", "RegisteredAt", "EventId");
 
                 b.ToTable("EventRegistration", t =>
                     {
@@ -337,6 +344,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("UniversityId", "Code")
                     .IsUnique()
+                    .HasFilter("[DeletedAt] IS NULL");
+
+                b.HasIndex("UniversityId", "Name")
                     .HasFilter("[DeletedAt] IS NULL");
 
                 b.ToTable("Faculty");
@@ -471,7 +481,11 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("NotificationId");
 
-                b.HasIndex("StudentId", "IsRead", "CreatedAt");
+                b.HasIndex("StudentId", "CreatedAt", "NotificationId")
+                    .IsDescending(false, true, true);
+
+                b.HasIndex("StudentId", "IsRead", "CreatedAt", "NotificationId")
+                    .IsDescending(false, false, true, true);
 
                 b.ToTable("Notification", t =>
                     {
@@ -655,8 +669,6 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("CreatedOrganizationId");
 
-                b.HasIndex("RequesterStudentId");
-
                 b.HasIndex("ReviewedByStudentId");
 
                 b.HasIndex("UniversityId");
@@ -665,7 +677,12 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsUnique()
                     .HasFilter("[DeletedAt] IS NULL AND [Status] = 'Pending'");
 
-                b.HasIndex("Status", "RequestedAt")
+                b.HasIndex("RequesterStudentId", "RequestedAt", "RequestId")
+                    .IsDescending(false, true, true)
+                    .HasFilter("[DeletedAt] IS NULL");
+
+                b.HasIndex("Status", "RequestedAt", "RequestId")
+                    .IsDescending(false, true, true)
                     .HasFilter("[DeletedAt] IS NULL");
 
                 b.ToTable("OrganizationCreationRequest", t =>
@@ -804,6 +821,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Description")
                     .IsRequired()
+                    .HasMaxLength(5000)
                     .HasColumnType("nvarchar(max)");
 
                 b.Property<int>("MaxTeamSize")
@@ -831,6 +849,14 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("ProjectId");
 
                 b.HasIndex("CreatorId");
+
+                b.HasIndex("CreatedAt", "ProjectId")
+                    .IsDescending()
+                    .HasFilter("[DeletedAt] IS NULL");
+
+                b.HasIndex("Status", "CreatedAt", "ProjectId")
+                    .IsDescending(false, true, true)
+                    .HasFilter("[DeletedAt] IS NULL");
 
                 b.ToTable("Project", t =>
                     {
@@ -881,6 +907,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ProjectId", "StudentId")
                     .IsUnique()
                     .HasFilter("[DeletedAt] IS NULL AND [Status] = 'Pending'");
+
+                b.HasIndex("ProjectId", "Status", "AppliedAt", "ApplicationId")
+                    .HasFilter("[DeletedAt] IS NULL");
 
                 b.ToTable("ProjectApplication", t =>
                     {
@@ -1066,7 +1095,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("AssignedStudentId");
 
-                b.HasIndex("ProjectId");
+                b.HasIndex("ProjectId", "Status", "TaskId")
+                    .HasFilter("[DeletedAt] IS NULL");
 
                 b.ToTable("ProjectTask", t =>
                     {
@@ -1111,7 +1141,13 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("TransactionId");
 
-                b.HasIndex("StudentId", "CreatedAt");
+                b.HasIndex("SourceType", "SourceReferenceId")
+                    .IsUnique()
+                    .HasDatabaseName("IX_ScoreTransaction_TaskCompleted_Once")
+                    .HasFilter("[SourceType] = 'TaskCompleted' AND [SourceReferenceId] IS NOT NULL");
+
+                b.HasIndex("StudentId", "CreatedAt", "TransactionId")
+                    .IsDescending(false, true, true);
 
                 b.HasIndex("StudentId", "SourceType", "SourceReferenceId")
                     .IsUnique()
@@ -1192,6 +1228,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("Name")
                     .IsUnique()
+                    .HasFilter("[DeletedAt] IS NULL");
+
+                b.HasIndex("Category", "Name")
                     .HasFilter("[DeletedAt] IS NULL");
 
                 b.ToTable("Skill");
@@ -1345,6 +1384,11 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("bit")
                     .HasDefaultValue(false);
 
+                b.Property<long>("TotalPoints")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasDefaultValue(0L);
+
                 b.HasKey("StudentId");
 
                 b.HasIndex("Email")
@@ -1352,6 +1396,22 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasFilter("[DeletedAt] IS NULL");
 
                 b.HasIndex("FacultyId");
+
+                b.HasIndex("PreviousRefreshToken")
+                    .HasFilter("[PreviousRefreshToken] IS NOT NULL");
+
+                b.HasIndex("RefreshToken")
+                    .HasFilter("[RefreshToken] IS NOT NULL");
+
+                b.HasIndex("Role", "StudentId")
+                    .HasFilter("[DeletedAt] IS NULL");
+
+                b.HasIndex("TotalPoints", "StudentId")
+                    .IsDescending(true, false)
+                    .HasFilter("[DeletedAt] IS NULL");
+
+                b.HasIndex("FirstName", "LastName", "StudentId")
+                    .HasFilter("[DeletedAt] IS NULL");
 
                 b.ToTable("Student", t =>
                     {
@@ -1514,6 +1574,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("Name")
                     .IsUnique()
+                    .HasFilter("[DeletedAt] IS NULL");
+
+                b.HasIndex("Name", "UniversityId")
                     .HasFilter("[DeletedAt] IS NULL");
 
                 b.ToTable("University");

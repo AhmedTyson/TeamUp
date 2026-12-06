@@ -13,10 +13,15 @@ public sealed class ScoreTransactionConfig : IEntityTypeConfiguration<ScoreTrans
         builder.Property(x => x.Reason).HasMaxLength(200).IsRequired();
         builder.Property(x => x.CreatedAt).HasDefaultValueSql("SYSUTCDATETIME()");
         builder.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId);
-        builder.HasIndex(x => new { x.StudentId, x.CreatedAt });
+        builder.HasIndex(x => new { x.StudentId, x.CreatedAt, x.TransactionId }).IsDescending(false, true, true);
         builder.HasIndex(x => new { x.StudentId, x.SourceType, x.SourceReferenceId })
             .IsUnique()
             .HasFilter("[SourceReferenceId] IS NOT NULL");
+        // SEC-13: Ensure a completed task awards XP at most once even if reassigned to another teammate and toggled Done again.
+        builder.HasIndex(x => new { x.SourceType, x.SourceReferenceId })
+            .IsUnique()
+            .HasDatabaseName("IX_ScoreTransaction_TaskCompleted_Once")
+            .HasFilter("[SourceType] = 'TaskCompleted' AND [SourceReferenceId] IS NOT NULL");
         // Ledger has no DeletedAt of its own; hide rows whose student was soft-deleted.
         builder.HasQueryFilter(QueryFilterNames.SoftDelete, x => x.Student.DeletedAt == null);
     }
@@ -56,6 +61,7 @@ public sealed class NotificationConfig : IEntityTypeConfiguration<Notification>
         builder.Property(x => x.IsRead).HasDefaultValue(false);
         builder.Property(x => x.CreatedAt).HasDefaultValueSql("SYSUTCDATETIME()");
         builder.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId);
-        builder.HasIndex(x => new { x.StudentId, x.IsRead, x.CreatedAt });
+        builder.HasIndex(x => new { x.StudentId, x.IsRead, x.CreatedAt, x.NotificationId }).IsDescending(false, false, true, true);
+        builder.HasIndex(x => new { x.StudentId, x.CreatedAt, x.NotificationId }).IsDescending(false, true, true);
     }
 }

@@ -5,6 +5,7 @@ using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OutputCaching;
+using Microsoft.AspNetCore.RateLimiting;
 using TeamUp.Api.Controllers.Common;
 using TeamUp.Api.Extensions;
 using TeamUp.Application.Common;
@@ -23,6 +24,7 @@ public sealed class OrganizationsController(
 
     [HttpGet("public")]
     [AllowAnonymous]
+    [EndpointSummary("List student organizations for anonymous discovery")]
     [ProducesOk<PagedResult<OrganizationSummaryDto>>]
     public async Task<IActionResult> GetPublicOrganizations(
         [FromQuery] OrganizationFilterQuery filter,
@@ -73,7 +75,19 @@ public sealed class OrganizationsController(
         return OkResponse(result);
     }
 
+    [HttpGet("lookup")]
+    [AllowAnonymous]
+    [EndpointSummary("Lightweight organization ID/name lookup list for filter dropdowns")]
+    [OutputCache(PolicyName = OpenApiAndCachingExtensions.CatalogOutputCachePolicyName, Tags = [CatalogOutputCacheTags.OrganizationCategories])]
+    [ProducesOk<IReadOnlyList<OrganizationLookupDto>>]
+    public async Task<IActionResult> GetOrganizationLookup(CancellationToken ct = default)
+    {
+        var result = await organizationService.GetOrganizationLookupAsync(ct);
+        return OkResponse(result);
+    }
+
     [HttpGet]
+    [EndpointSummary("List student organizations for signed-in workspace navigation")]
     [ProducesOk<PagedResult<OrganizationSummaryDto>>]
     public async Task<IActionResult> GetOrganizations(
         [FromQuery] OrganizationFilterQuery filter,
@@ -207,6 +221,7 @@ public sealed class OrganizationsController(
     }
 
     [HttpGet("{id:int}/applications/export.csv")]
+    [EnableRateLimiting("export-policy")]
     [Produces("text/csv")]
     [ProducesForbidden, ProducesNotFound]
     public async Task<IActionResult> ExportApplicationsCsv([FromRoute] int id, CancellationToken ct)
@@ -264,10 +279,10 @@ public sealed class OrganizationsController(
     }
 
     [HttpGet("{id:int}/participants")]
-    [ProducesOk<IReadOnlyList<OrganizationParticipantDto>>, ProducesNotFound]
+    [ProducesOk<IReadOnlyList<OrganizationParticipantDto>>, ProducesForbidden, ProducesNotFound]
     public async Task<IActionResult> GetParticipants([FromRoute] int id, CancellationToken ct)
     {
-        var result = await organizationService.GetParticipantsAsync(id, ct);
+        var result = await organizationService.GetParticipantsAsync(id, CurrentStudentId, CurrentUserRole, ct);
         return OkResponse(result);
     }
 

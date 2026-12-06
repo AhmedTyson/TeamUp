@@ -50,6 +50,7 @@ public static class SqliteDevSchemaPatcher
         ("Event", "MeetingUrl", "ALTER TABLE \"Event\" ADD COLUMN \"MeetingUrl\" TEXT NULL;"),
         ("Event", "OrganizationUnitId", "ALTER TABLE \"Event\" ADD COLUMN \"OrganizationUnitId\" INTEGER NULL;"),
         ("ProjectRequiredSkill", "RequiredYearsOfExperience", "ALTER TABLE \"ProjectRequiredSkill\" ADD COLUMN \"RequiredYearsOfExperience\" REAL NULL;"),
+        ("Student", "TotalPoints", "ALTER TABLE \"Student\" ADD COLUMN \"TotalPoints\" INTEGER NOT NULL DEFAULT 0;"),
         ("ProjectInvitation", "ProposedRole", "ALTER TABLE \"ProjectInvitation\" ADD COLUMN \"ProposedRole\" TEXT NOT NULL DEFAULT 'Member';"),
         ("ProjectInvitation", "ExpiresAt", "ALTER TABLE \"ProjectInvitation\" ADD COLUMN \"ExpiresAt\" TEXT NULL;"),
     ];
@@ -69,7 +70,21 @@ public static class SqliteDevSchemaPatcher
         "CREATE UNIQUE INDEX IF NOT EXISTS IX_ProjectInvitation_ProjectId_StudentId ON ProjectInvitation (ProjectId, StudentId) WHERE [DeletedAt] IS NULL AND [Status] = 'Pending';",
         "CREATE INDEX IF NOT EXISTS IX_ProjectInvitation_SenderId ON ProjectInvitation (SenderId);",
         "CREATE INDEX IF NOT EXISTS IX_ProjectInvitation_StudentId_Status_CreatedAt_InvitationId ON ProjectInvitation (StudentId, Status, CreatedAt, InvitationId);",
-        "CREATE INDEX IF NOT EXISTS IX_ProjectInvitation_ProjectId_Status_CreatedAt_InvitationId ON ProjectInvitation (ProjectId, Status, CreatedAt, InvitationId);"
+        "CREATE INDEX IF NOT EXISTS IX_ProjectInvitation_ProjectId_Status_CreatedAt_InvitationId ON ProjectInvitation (ProjectId, Status, CreatedAt, InvitationId);",
+        "CREATE INDEX IF NOT EXISTS IX_Student_TotalPoints_StudentId ON Student (TotalPoints DESC, StudentId ASC) WHERE [DeletedAt] IS NULL;",
+        "CREATE INDEX IF NOT EXISTS IX_Student_FirstName_LastName_StudentId ON Student (FirstName, LastName, StudentId) WHERE [DeletedAt] IS NULL;",
+        "CREATE INDEX IF NOT EXISTS IX_Student_Role_StudentId ON Student (Role, StudentId) WHERE [DeletedAt] IS NULL;",
+        "CREATE INDEX IF NOT EXISTS IX_Student_RefreshToken ON Student (RefreshToken) WHERE [RefreshToken] IS NOT NULL;",
+        "CREATE INDEX IF NOT EXISTS IX_Student_PreviousRefreshToken ON Student (PreviousRefreshToken) WHERE [PreviousRefreshToken] IS NOT NULL;",
+        "CREATE INDEX IF NOT EXISTS IX_AuditLog_OccurredAt_AuditLogId ON AuditLog (OccurredAt DESC, AuditLogId DESC);",
+        "CREATE INDEX IF NOT EXISTS IX_AuditLog_Action_OccurredAt_AuditLogId ON AuditLog (Action, OccurredAt DESC, AuditLogId DESC);",
+        "CREATE INDEX IF NOT EXISTS IX_Project_Status_CreatedAt_ProjectId ON Project (Status, CreatedAt DESC, ProjectId DESC) WHERE [DeletedAt] IS NULL;",
+        "CREATE INDEX IF NOT EXISTS IX_Project_CreatedAt_ProjectId ON Project (CreatedAt DESC, ProjectId DESC) WHERE [DeletedAt] IS NULL;",
+        "CREATE INDEX IF NOT EXISTS IX_ScoreTransaction_StudentId_CreatedAt_TransactionId ON ScoreTransaction (StudentId, CreatedAt DESC, TransactionId DESC);",
+        "CREATE UNIQUE INDEX IF NOT EXISTS IX_ScoreTransaction_TaskCompleted_Once ON ScoreTransaction (SourceType, SourceReferenceId) WHERE [SourceType] = 'TaskCompleted' AND [SourceReferenceId] IS NOT NULL;",
+        "CREATE INDEX IF NOT EXISTS IX_Notification_StudentId_IsRead_CreatedAt_NotificationId ON Notification (StudentId, IsRead, CreatedAt DESC, NotificationId DESC);",
+        "CREATE INDEX IF NOT EXISTS IX_Event_StartDate_EventId ON Event (StartDate, EventId) WHERE [DeletedAt] IS NULL;",
+        "CREATE INDEX IF NOT EXISTS IX_Event_IsPublic_StartDate_EventId ON Event (IsPublic, StartDate, EventId) WHERE [DeletedAt] IS NULL;"
     ];
 
     public static async Task PatchAsync(AppDbContext db, CancellationToken ct = default)
@@ -104,6 +119,14 @@ public static class SqliteDevSchemaPatcher
         await RebuildStudentSkillIfMissingSixLevelsAsync(conn, ct);
         await RebuildProjectRequiredSkillIfMissingSixLevelsAsync(conn, ct);
         await RebuildNotificationIfMissingProjectInvitationAsync(conn, ct);
+
+        // Keep denormalized Student.TotalPoints reconciled on upgraded local SQLite dev databases.
+        if (await TableExistsAsync(conn, "Student", ct) && await TableExistsAsync(conn, "ScoreTransaction", ct))
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                "UPDATE \"Student\" SET \"TotalPoints\" = COALESCE((SELECT SUM(\"Points\") FROM \"ScoreTransaction\" WHERE \"ScoreTransaction\".\"StudentId\" = \"Student\".\"StudentId\"), 0);",
+                ct);
+        }
     }
 
     #endregion
@@ -180,6 +203,7 @@ public static class SqliteDevSchemaPatcher
                 "ReceiveProjectMatchEmails" INTEGER NOT NULL DEFAULT 1,
                 "AffiliationType" TEXT NOT NULL DEFAULT 'UniversityStudent',
                 "City" TEXT NULL,
+                "TotalPoints" INTEGER NOT NULL DEFAULT 0,
                 CONSTRAINT "CK_Student_AcademicYear" CHECK ([AcademicYear] BETWEEN 1 AND 7),
                 CONSTRAINT "CK_Student_Role" CHECK ([Role] IN ('Student', 'OrgAdmin', 'PlatformAdmin')),
                 CONSTRAINT "FK_Student_Faculty_FacultyId" FOREIGN KEY ("FacultyId") REFERENCES "Faculty" ("FacultyId") ON DELETE RESTRICT

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using TeamUp.Application.Common;
 using TeamUp.Application.Common.Exceptions;
 using TeamUp.Application.Common.Interfaces;
 using TeamUp.Application.Common.Security;
@@ -15,7 +16,7 @@ public sealed class NotificationService(
     TimeProvider? timeProvider = null) : INotificationService
 {
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
-    public async Task<IReadOnlyList<NotificationDto>> GetNotificationsAsync(int studentId, bool unreadOnly = false, int? take = null, CancellationToken ct = default)
+    public async Task<IReadOnlyList<NotificationDto>> GetNotificationsAsync(int studentId, bool unreadOnly = false, int? take = null, string? cursor = null, CancellationToken ct = default)
     {
         var studentExists = await db.Students.AnyAsync(s => s.StudentId == studentId, ct);
         if (!studentExists)
@@ -26,6 +27,12 @@ public sealed class NotificationService(
         if (unreadOnly)
             query = query.Where(n => !n.IsRead);
 
+        if (!string.IsNullOrWhiteSpace(cursor))
+        {
+            var (tsUtc, cursorId) = KeysetCursorCodec.DecodeDateId(cursor);
+            query = query.Where(n => n.CreatedAt < tsUtc || (n.CreatedAt == tsUtc && n.NotificationId < cursorId));
+        }
+
         // Cap the inbox: an unbounded ToListAsync() here grows forever with the account age.
         // Default and maximum page sizes come from the Notifications configuration section.
         var options = notificationOptions?.Value ?? new NotificationOptions();
@@ -34,6 +41,7 @@ public sealed class NotificationService(
         var effectiveTake = Math.Clamp(take ?? defaultTake, 1, maxTake);
         return await query
             .OrderByDescending(n => n.CreatedAt)
+            .ThenByDescending(n => n.NotificationId)
             .Take(effectiveTake)
             .Select(n => new NotificationDto(
                 n.NotificationId,

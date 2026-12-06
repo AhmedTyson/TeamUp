@@ -110,13 +110,15 @@ public sealed record StudentDirectoryQuery(
     int? AcademicYear = null,
     int Page = 1,
     int PageSize = 20,
-    UserRole? Role = null
+    UserRole? Role = null,
+    string? Cursor = null,
+    string? Direction = null
 )
 {
     /// <summary>Aggressive directory page-size cap preventing bulk student roster harvesting (STRIDE THR-I-01).</summary>
     public const int MaxDirectoryPageSize = 20;
 
-    public PageRequest ToPageRequest() => new(Page, Math.Clamp(PageSize, 1, MaxDirectoryPageSize));
+    public PageRequest ToPageRequest() => new(Page, Math.Clamp(PageSize, 1, MaxDirectoryPageSize), Cursor, Direction);
 }
 
 public sealed record AddInterestRequest(

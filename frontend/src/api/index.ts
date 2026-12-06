@@ -132,7 +132,7 @@ export type {
   UpdateBadgeRequest,
 } from "./badges.api";
 export type { NotificationDto } from "./notifications.api";
-export type { ApiResponse, ErrorDetail, PagedResult, HealthStatus } from "./types";
+export type { ApiResponse, CursorDirection, CursorQueryParams, ErrorDetail, PagedResult, HealthStatus } from "./types";
 export type {
   LoginPayload,
   RegisterPayload,
@@ -176,6 +176,7 @@ export type {
 } from "./admin.api";
 export { organizationsApi } from "./organizations.api";
 export type {
+  OrganizationLookupItem,
   OrganizationSummary,
   OrganizationDetail,
   OrganizationMember,

@@ -18,7 +18,7 @@ import {
 } from "@/components/ui";
 import { useAuth } from "@/features/auth/AuthContext";
 import {
-  useOrganizations,
+  useOrganizationLookup,
 } from "@/features/organizations";
 import { downloadEventIcs } from "@/lib/calendarExport";
 import { EventDigitalPassCard } from "../components/EventDigitalPassCard";
@@ -57,7 +57,7 @@ export function EventDetailPage() {
 
   // Only fetch the organization list when the organizer actually opens the edit modal;
   // previously every visitor (including anonymous students) pulled 100 organizations per page view.
-  const orgsQuery = useOrganizations({ page: 1, pageSize: 100 }, canManage && editEventOpen);
+  const orgsQuery = useOrganizationLookup(canManage && editEventOpen);
 
   const [savedStudentStatus, setSavedStudentStatus] = useState<RegistrationStatus | null>(() =>
     myEventRegistrationStorage.get(user?.studentId, eventId)?.status ?? null,
@@ -339,7 +339,7 @@ export function EventDetailPage() {
         open={editEventOpen}
         onClose={() => setEditEventOpen(false)}
         initial={event}
-        organizations={orgsQuery.data?.items ?? []}
+        organizations={orgsQuery.data ?? []}
         managedOrgIds={orgAdminIds}
         isPlatformAdmin={isPlatformAdmin}
         isSubmitting={mutations.update.isPending}

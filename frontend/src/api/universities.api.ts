@@ -38,6 +38,8 @@ export interface UniversityListParams {
   search?: string;
   page?: number;
   pageSize?: number;
+  cursor?: string;
+  direction?: "next" | "prev";
 }
 
 export interface CreateUniversityPayload {

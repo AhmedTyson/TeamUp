@@ -17,6 +17,7 @@ export {
 export {
   useMyOrganizationApplications,
   useMyOrganizationCreationRequests,
+  useOrganizationLookup,
   useOrganizations,
   useOrganization,
   useOrganizationApplications,

@@ -22,6 +22,7 @@ public sealed class UniversityConfig : IEntityTypeConfiguration<University>
         builder.Property(x => x.Website).HasMaxLength(200);
         builder.Property(x => x.LogoUrl).HasMaxLength(500);
         builder.HasIndex(x => x.Name).IsUnique().HasFilter(Sql.NotDeleted);
+        builder.HasIndex(x => new { x.Name, x.UniversityId }).HasFilter(Sql.NotDeleted);
     }
 }
 
@@ -34,6 +35,7 @@ public sealed class FacultyConfig : IEntityTypeConfiguration<Faculty>
         builder.Property(x => x.Code).HasMaxLength(20).IsRequired();
         builder.HasOne(x => x.University).WithMany(u => u.Faculties).HasForeignKey(x => x.UniversityId);
         builder.HasIndex(x => new { x.UniversityId, x.Code }).IsUnique().HasFilter(Sql.NotDeleted);
+        builder.HasIndex(x => new { x.UniversityId, x.Name }).HasFilter(Sql.NotDeleted);
     }
 }
 
@@ -63,8 +65,15 @@ public sealed class StudentConfig : IEntityTypeConfiguration<Student>
         builder.Ignore(x => x.IsEmailVerified);
         builder.Property(x => x.AffiliationType).HasDefaultValue(Domain.Enums.AffiliationType.UniversityStudent);
         builder.Property(x => x.City).HasMaxLength(100);
+        builder.Property(x => x.TotalPoints).HasDefaultValue(0L);
         builder.HasOne(x => x.Faculty).WithMany(f => f.Students).HasForeignKey(x => x.FacultyId).IsRequired(false);
         builder.HasIndex(x => x.Email).IsUnique().HasFilter(Sql.NotDeleted);
+        // Keyset directory & role-filtered admin queries + O(log N) leaderboard index + filtered token lookup indexes (Ch09 #2).
+        builder.HasIndex(x => new { x.FirstName, x.LastName, x.StudentId }).HasFilter(Sql.NotDeleted);
+        builder.HasIndex(x => new { x.Role, x.StudentId }).HasFilter(Sql.NotDeleted);
+        builder.HasIndex(x => new { x.TotalPoints, x.StudentId }).IsDescending(true, false).HasFilter(Sql.NotDeleted);
+        builder.HasIndex(x => x.RefreshToken).HasFilter("[RefreshToken] IS NOT NULL");
+        builder.HasIndex(x => x.PreviousRefreshToken).HasFilter("[PreviousRefreshToken] IS NOT NULL");
         builder.ToTable(t => t.HasCheckConstraint("CK_Student_AcademicYear", "[AcademicYear] BETWEEN 1 AND 7"));
     }
 }
@@ -105,9 +114,10 @@ public sealed class AuditLogConfig : IEntityTypeConfiguration<AuditLog>
         builder.Property(x => x.ClientIp).HasMaxLength(64);
         builder.Property(x => x.OccurredAt).HasDefaultValueSql("SYSUTCDATETIME()");
         builder.HasOne(x => x.ActorStudent).WithMany().HasForeignKey(x => x.ActorStudentId).IsRequired(false);
-        builder.HasIndex(x => x.OccurredAt);
-        builder.HasIndex(x => new { x.EntityType, x.EntityId });
-        builder.HasIndex(x => x.ActorStudentId);
+        builder.HasIndex(x => new { x.OccurredAt, x.AuditLogId }).IsDescending(true, true);
+        builder.HasIndex(x => new { x.Action, x.OccurredAt, x.AuditLogId }).IsDescending(false, true, true);
+        builder.HasIndex(x => new { x.EntityType, x.EntityId, x.OccurredAt });
+        builder.HasIndex(x => new { x.ActorStudentId, x.OccurredAt });
     }
 }
 

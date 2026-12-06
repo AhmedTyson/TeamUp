@@ -12,15 +12,16 @@ import {
   Button,
   Card,
   CardContent,
+  CursorPagination,
   EmptyState,
   ErrorBanner,
   Input,
-  Pagination,
   SearchInput,
   SkeletonCard,
   StatusPill,
 } from "@/components/ui";
 import { OrganizationMark } from "@/features/organizations/components/OrganizationMark";
+import { useCursorState } from "@/hooks/useCursorState";
 import { formatDateTime } from "@/lib/formatters";
 import { isSafeHttpUrl } from "@/lib/urlValidation";
 import { AdminConsoleLayout } from "../components/AdminConsoleLayout";
@@ -49,7 +50,10 @@ export function AdminOrganizationRequestsPage() {
   );
   const [searchDraft, setSearchDraft] = useState(searchParams.get("search") ?? "");
   const [search, setSearch] = useState(searchParams.get("search") ?? "");
-  const [page, setPage] = useState(1);
+  const cursorState = useCursorState(1);
+  const setPage = (next: number) => {
+    if (next <= 1) cursorState.reset();
+  };
   const [notesById, setNotesById] = useState<Record<number, string>>({});
   const [activeReview, setActiveReview] = useState<{
     requestId: number;
@@ -66,7 +70,7 @@ export function AdminOrganizationRequestsPage() {
   const requestsQuery = useAdminOrganizationRequestsQuery({
     status: statusFilter || undefined,
     search: search.trim() || undefined,
-    page,
+    ...cursorState.queryArgs,
     pageSize: 10,
   });
 
@@ -296,13 +300,20 @@ export function AdminOrganizationRequestsPage() {
             );
           })}
 
-          {data.totalPages > 1 && (
-            <Pagination
-              page={data.page}
-              totalPages={data.totalPages}
-              totalCount={data.totalCount}
+          {(data.hasNextPage || data.hasPreviousPage || data.totalPages > 1) && (
+            <CursorPagination
+              page={cursorState.page}
               pageSize={data.pageSize}
-              onPageChange={setPage}
+              itemCount={data.items.length}
+              totalCount={data.totalCount}
+              hasNextPage={Boolean(data.hasNextPage)}
+              hasPreviousPage={Boolean(data.hasPreviousPage) || cursorState.page > 1}
+              nextCursor={data.nextCursor}
+              previousCursor={data.previousCursor}
+              isFetching={requestsQuery.isFetching}
+              onNext={cursorState.goNext}
+              onPrevious={cursorState.goPrevious}
+              onFirst={cursorState.reset}
             />
           )}
         </div>

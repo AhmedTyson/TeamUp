@@ -2,7 +2,7 @@
  * @date 2026-12-06
  * @purpose TanStack Query hooks for PlatformAdmin governance with narrow, surgical query invalidations.
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   adminApi,
   universitiesApi,
@@ -42,6 +42,7 @@ export function useUniversitiesListQuery(params: UniversityListParams) {
   return useQuery({
     queryKey: queryKeys.universities.list(params as Record<string, unknown>),
     queryFn: ({ signal }) => universitiesApi.list(params, signal),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -162,6 +163,7 @@ export function useAdminStudentSearchQuery(params: AdminStudentSearchParams) {
   return useQuery({
     queryKey: queryKeys.students.directory({ scope: "admin", ...params }),
     queryFn: ({ signal }) => adminApi.searchStudents(params, signal),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -224,6 +226,7 @@ export function useAuditLogsQuery(params: AuditLogQueryParams) {
   return useQuery({
     queryKey: queryKeys.admin.auditLogs(params as Record<string, unknown>),
     queryFn: ({ signal }) => adminApi.getAuditLogs(params, signal),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -240,6 +243,7 @@ export function useAdminInvitationsQuery(params: AdminInvitationQueryParams) {
   return useQuery({
     queryKey: queryKeys.admin.invitations(params),
     queryFn: ({ signal }) => adminApi.getInvitations(params, signal),
+    placeholderData: keepPreviousData,
     ...QUERY_CACHE.LIVE,
   });
 }
@@ -313,6 +317,7 @@ export function useDispatchProjectMatchDigestMutation() {
 export function useAdminOrganizationRequestsQuery(params: OrganizationRequestQueryParams) {
   return useQuery({
     queryKey: queryKeys.admin.organizationRequests(params),
+    placeholderData: keepPreviousData,
     queryFn: ({ signal }) => adminApi.getOrganizationRequests(params, signal),
   });
 }

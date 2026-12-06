@@ -72,6 +72,12 @@ public sealed record UpdateOrganizationUnitRequest(
     bool IsRecruiting = true,
     int? OpenSeats = null);
 
+public sealed record OrganizationLookupDto(
+    int OrganizationId,
+    string Name,
+    string Category,
+    bool IsRecruiting);
+
 public sealed record OrganizationSummaryDto(
     int OrganizationId,
     string Name,

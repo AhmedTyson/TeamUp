@@ -57,6 +57,9 @@ export type { DataTableColumn, DataTableProps } from "./DataTable";
 export { Pagination } from "./Pagination";
 export type { PaginationProps } from "./Pagination";
 
+export { CursorPagination } from "./CursorPagination";
+export type { CursorPaginationProps } from "./CursorPagination";
+
 export { EmptyState } from "./EmptyState";
 export type { EmptyStateProps } from "./EmptyState";
 

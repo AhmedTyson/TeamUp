@@ -465,7 +465,7 @@ export function AdminDashboardPage() {
               aria-label="Partner universities and analytics"
               className="grid gap-6 lg:grid-cols-12"
             >
-              <div className="space-y-6 lg:col-span-7">
+              <div className="min-w-0 space-y-6 lg:col-span-7">
                 <Card>
                   <CardHeader className="flex flex-row items-center justify-between gap-2">
                     <div>
@@ -578,11 +578,11 @@ export function AdminDashboardPage() {
                           key={entry.auditLogId}
                           className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-[#14151c]/80 px-3.5 py-2.5 text-xs"
                         >
-                          <div className="flex min-w-0 items-center gap-2">
-                            <Badge variant="accent" size="sm">
+                          <div className="flex min-w-0 flex-wrap items-center gap-2">
+                            <Badge variant="accent" size="sm" className="max-w-full truncate">
                               {entry.action}
                             </Badge>
-                            <span className="truncate font-medium text-white">
+                            <span className="min-w-0 truncate font-medium text-white">
                               {entry.entityType} #{entry.entityId}
                             </span>
                             <span className="hidden truncate text-white/50 sm:inline">
@@ -599,7 +599,7 @@ export function AdminDashboardPage() {
                 </Card>
               </div>
 
-              <div className="space-y-6 lg:col-span-5">
+              <div className="min-w-0 space-y-6 lg:col-span-5">
                 {/* Recruitment & Verification Health Funnel */}
                 <Card>
                   <CardHeader className="flex flex-row items-center justify-between gap-2">

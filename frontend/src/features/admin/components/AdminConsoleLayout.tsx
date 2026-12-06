@@ -93,15 +93,15 @@ export function AdminConsoleLayout({
         {actions && <div className="flex shrink-0 flex-wrap items-center gap-2.5">{actions}</div>}
       </div>
 
-      {/* Scrollable sub-navigation with subtle edge-fade indicator */}
+      {/* Sub-navigation: horizontally scrollable with fade on mobile, clean wrapped row on desktop so no tab clips */}
       <div className="relative border-b border-white/[0.085]">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 right-0 z-10 w-8 bg-gradient-to-l from-[#14151c] to-transparent lg:hidden"
+          className="pointer-events-none absolute inset-y-0 right-0 z-10 w-10 bg-gradient-to-l from-[#14151c] to-transparent lg:hidden"
         />
         <nav
           aria-label="Platform admin sections"
-          className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-3 pr-6 lg:pr-0"
+          className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-3 pr-8 lg:flex-wrap lg:overflow-visible lg:pr-0"
         >
           {ADMIN_TABS.map((tab) => {
             const Icon = tab.icon;
@@ -113,7 +113,7 @@ export function AdminConsoleLayout({
                 end={tab.end}
                 className={({ isActive }) =>
                   cn(
-                    "inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors sm:min-h-[38px] sm:text-sm",
+                    "inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors sm:min-h-[36px]",
                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d3fb52]",
                     isActive
                       ? "bg-[#d3fb52] text-[#14151c]"

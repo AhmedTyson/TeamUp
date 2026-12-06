@@ -2,7 +2,7 @@
  * @date 2026-11-22
  * @purpose Campus Leaderboard (/leaderboard) with Top 3 Electric Lime podium cards and paginated ranking table.
  */
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Loader2, Medal, RefreshCw, Trophy } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -10,31 +10,37 @@ import { gamificationApi, type LeaderboardEntryDto } from "@/api";
 import {
   Avatar,
   Badge,
+  CursorPagination,
   DataTable,
   EmptyState,
   ErrorBanner,
-  Pagination,
   SearchInput,
   VerifiedStudentBadge,
   type DataTableColumn,
 } from "@/components/ui";
+import { useCursorState } from "@/hooks/useCursorState";
 import { cn } from "@/lib/cn";
 import { queryKeys } from "@/lib/queryKeys";
 
 export function CampusLeaderboardPage() {
-  const [page, setPage] = useState(1);
+  const cursorState = useCursorState(1);
   const [search, setSearch] = useState("");
   const pageSize = 20;
 
   const leaderboardQuery = useQuery({
-    queryKey: queryKeys.gamification.leaderboard({ page, pageSize }),
-    queryFn: ({ signal }) => gamificationApi.getLeaderboard({ page, pageSize }, signal),
+    queryKey: queryKeys.gamification.leaderboard({ ...cursorState.queryArgs, pageSize }),
+    queryFn: ({ signal }) =>
+      gamificationApi.getLeaderboard({ ...cursorState.queryArgs, pageSize }, signal),
+    placeholderData: keepPreviousData,
     staleTime: 60_000,
   });
 
+  const page = cursorState.page;
   const rawItems = leaderboardQuery.data?.items ?? [];
   const totalCount = leaderboardQuery.data?.totalCount ?? 0;
-  const totalPages = leaderboardQuery.data?.totalPages ?? 1;
+  const updatedLabel = leaderboardQuery.dataUpdatedAt
+    ? new Date(leaderboardQuery.dataUpdatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    : null;
 
   // Filter client-side if search text provided
   const q = search.trim().toLowerCase();
@@ -292,6 +298,7 @@ export function CampusLeaderboardPage() {
             </h2>
             <p className="text-xs text-[#9ca3af]">
               Standings update automatically as milestones are delivered and attendances verified.
+              {updatedLabel ? <span className="ml-2 font-mono text-white/50">· Updated {updatedLabel}</span> : null}
             </p>
           </div>
 
@@ -330,30 +337,48 @@ export function CampusLeaderboardPage() {
             onRetry={() => void leaderboardQuery.refetch()}
           />
         ) : tableItems.length === 0 ? (
-          <EmptyState
-            icon={<Medal className="size-6" />}
-            title="No leaderboard entries found"
-            description="No student rankings matched your search query."
-          />
+          top3.length > 0 && !q ? (
+            <p className="rounded-2xl border border-dashed border-white/10 bg-[#14151c]/50 px-4 py-6 text-center text-xs text-[#9ca3af]">
+              All {top3.length} ranked student {top3.length === 1 ? "builder is" : "builders are"} featured on the podium above.
+            </p>
+          ) : (
+            <EmptyState
+              icon={<Medal className="size-6" />}
+              title="No leaderboard entries found"
+              description="No student rankings matched your search query."
+            />
+          )
         ) : (
           <div className="space-y-4">
             <DataTable
               columns={columns}
               data={tableItems}
               keyExtractor={(row) => row.studentId}
+              isFetching={leaderboardQuery.isFetching}
+              stickyFirstColumn
               tableClassName="min-w-[600px] sm:min-w-0 sm:table-fixed"
               caption="Campus leaderboard standings"
             />
 
-            {totalPages > 1 && (
-              <Pagination
-                page={page}
-                totalPages={totalPages}
-                totalCount={totalCount}
-                pageSize={pageSize}
-                onPageChange={setPage}
-              />
-            )}
+            {leaderboardQuery.data &&
+              (leaderboardQuery.data.hasNextPage ||
+                leaderboardQuery.data.hasPreviousPage ||
+                leaderboardQuery.data.totalPages > 1) && (
+                <CursorPagination
+                  page={page}
+                  pageSize={pageSize}
+                  itemCount={rawItems.length}
+                  totalCount={totalCount}
+                  hasNextPage={Boolean(leaderboardQuery.data.hasNextPage)}
+                  hasPreviousPage={Boolean(leaderboardQuery.data.hasPreviousPage) || page > 1}
+                  nextCursor={leaderboardQuery.data.nextCursor}
+                  previousCursor={leaderboardQuery.data.previousCursor}
+                  isFetching={leaderboardQuery.isFetching}
+                  onNext={cursorState.goNext}
+                  onPrevious={cursorState.goPrevious}
+                  onFirst={cursorState.reset}
+                />
+              )}
           </div>
         )}
       </section>

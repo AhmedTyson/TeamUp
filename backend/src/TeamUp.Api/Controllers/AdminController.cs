@@ -251,10 +251,12 @@ public sealed class AdminController(
         [FromQuery] string? search = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
+        [FromQuery] string? cursor = null,
+        [FromQuery] string? direction = null,
         CancellationToken ct = default)
     {
         var result = await organizationService.GetAdminOrganizationCreationRequestsAsync(
-            status, search, new PageRequest(page, pageSize), ct);
+            status, search, new PageRequest(page, pageSize, cursor, direction), ct);
         return OkResponse(result);
     }
 

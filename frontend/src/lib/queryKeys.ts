@@ -87,6 +87,7 @@ export const queryKeys = {
   organizations: {
     all: ["organizations"] as const,
     list: (params?: QueryParams) => ["organizations", "list", params ?? {}] as const,
+    lookup: ["organizations", "lookup"] as const,
     categories: ["organizations", "categories"] as const,
     myApplications: ["organizations", "my-applications"] as const,
     myCreationRequests: ["organizations", "my-creation-requests"] as const,

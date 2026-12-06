@@ -108,7 +108,8 @@ public sealed class EventConfig : IEntityTypeConfiguration<Event>
         builder.HasOne(x => x.Unit).WithMany().HasForeignKey(x => x.OrganizationUnitId).IsRequired(false);
         builder.HasIndex(x => x.OrganizationId);
         builder.HasIndex(x => x.StartDate);
-        builder.HasIndex(x => new { x.StartDate, x.Title }).HasFilter(Sql.NotDeleted);
+        builder.HasIndex(x => new { x.StartDate, x.EventId }).HasFilter(Sql.NotDeleted);
+        builder.HasIndex(x => new { x.IsPublic, x.StartDate, x.EventId }).HasFilter(Sql.NotDeleted);
         builder.HasIndex(x => new { x.OrganizationId, x.StartDate }).HasFilter(Sql.NotDeleted);
         builder.ToTable(t =>
         {
@@ -127,7 +128,7 @@ public sealed class EventRegistrationConfig : IEntityTypeConfiguration<EventRegi
         builder.Property(x => x.Status).HasDefaultValue(RegistrationStatus.Confirmed);
         builder.HasOne(x => x.Event).WithMany().HasForeignKey(x => x.EventId);
         builder.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId);
-        builder.HasIndex(x => x.StudentId);
+        builder.HasIndex(x => new { x.StudentId, x.RegisteredAt, x.EventId });
         builder.HasIndex(x => new { x.EventId, x.Status, x.RegisteredAt });
     }
 }
@@ -190,8 +191,8 @@ public sealed class OrganizationCreationRequestConfig : IEntityTypeConfiguration
 
         builder.HasIndex(x => new { x.RequesterStudentId, x.Name }).IsUnique()
             .HasFilter("[DeletedAt] IS NULL AND [Status] = 'Pending'");
-        builder.HasIndex(x => new { x.Status, x.RequestedAt }).HasFilter(Sql.NotDeleted);
-        builder.HasIndex(x => x.RequesterStudentId);
+        builder.HasIndex(x => new { x.Status, x.RequestedAt, x.RequestId }).IsDescending(false, true, true).HasFilter(Sql.NotDeleted);
+        builder.HasIndex(x => new { x.RequesterStudentId, x.RequestedAt, x.RequestId }).IsDescending(false, true, true).HasFilter(Sql.NotDeleted);
     }
 }
 

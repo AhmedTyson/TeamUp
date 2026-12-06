@@ -11,9 +11,13 @@ public sealed class NotificationsController(INotificationService notificationSer
 {
     [HttpGet]
     [ProducesOk<IReadOnlyList<NotificationDto>>]
-    public async Task<IActionResult> GetNotifications([FromQuery] bool unreadOnly = false, [FromQuery] int? take = null, CancellationToken ct = default)
+    public async Task<IActionResult> GetNotifications(
+        [FromQuery] bool unreadOnly = false,
+        [FromQuery] int? take = null,
+        [FromQuery] string? cursor = null,
+        CancellationToken ct = default)
     {
-        var result = await notificationService.GetNotificationsAsync(CurrentStudentId, unreadOnly, take, ct);
+        var result = await notificationService.GetNotificationsAsync(CurrentStudentId, unreadOnly, take, cursor, ct);
         return OkResponse(result);
     }
 

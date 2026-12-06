@@ -2,29 +2,35 @@
  * @date 2026-11-22
  * @purpose Student Directory page with academic year filter, faculty picker, debounced keyword search, and capped <=20 pagination (STRIDE THR-I-01).
  */
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { AlertCircle, Filter, GraduationCap, Loader2, RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ApiClientError, studentsApi, universitiesApi, type StudentCardDto } from "@/api";
 import {
   Button,
+  CursorPagination,
   EmptyState,
   ErrorBanner,
-  Pagination,
   SearchInput,
   Select,
 } from "@/components/ui";
 import { InviteStudentModal } from "@/features/projects/components/InviteStudentModal";
+import { useCursorState } from "@/hooks/useCursorState";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { queryKeys } from "@/lib/queryKeys";
 import { StudentCard } from "./StudentCard";
 
 export function StudentDirectoryPage() {
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 300);
   const [facultyId, setFacultyId] = useState<number | undefined>(undefined);
   const [academicYear, setAcademicYear] = useState<number | undefined>(undefined);
-  const [page, setPage] = useState(1);
+  const cursorState = useCursorState(1);
   const [pageSize, setPageSize] = useState(20);
   const [inviteTarget, setInviteTarget] = useState<StudentCardDto | null>(null);
+  const setPage = (next: number) => {
+    if (next <= 1) cursorState.reset();
+  };
 
   // Load universities & faculties catalog for dropdown filter
   const catalogQuery = useQuery({
@@ -51,24 +57,25 @@ export function StudentDirectoryPage() {
 
   const directoryQuery = useQuery({
     queryKey: queryKeys.students.directory({
-      search: search.trim() || undefined,
+      search: debouncedSearch.trim() || undefined,
       facultyId,
       academicYear,
-      page,
+      ...cursorState.queryArgs,
       pageSize,
     }),
     queryFn: async ({ signal }) => {
       return studentsApi.getDirectory(
         {
-          search: search.trim() || undefined,
+          search: debouncedSearch.trim() || undefined,
           facultyId,
           academicYear,
-          page,
+          ...cursorState.queryArgs,
           pageSize,
         },
         signal,
       );
     },
+    placeholderData: keepPreviousData,
     staleTime: 30_000,
     retry: (failureCount, error) => {
       // Do not retry 429 rate limit
@@ -88,7 +95,6 @@ export function StudentDirectoryPage() {
 
   const data = directoryQuery.data;
   const items = data?.items ?? [];
-  const totalPages = data?.totalPages ?? 1;
   const totalCount = data?.totalCount ?? 0;
 
   return (
@@ -240,17 +246,24 @@ export function StudentDirectoryPage() {
             ))}
           </div>
 
-          <Pagination
-            page={page}
-            totalPages={totalPages}
-            totalCount={totalCount}
+          <CursorPagination
+            page={cursorState.page}
             pageSize={pageSize}
+            itemCount={items.length}
+            totalCount={totalCount}
+            hasNextPage={Boolean(data?.hasNextPage)}
+            hasPreviousPage={Boolean(data?.hasPreviousPage) || cursorState.page > 1}
+            nextCursor={data?.nextCursor}
+            previousCursor={data?.previousCursor}
+            isFetching={directoryQuery.isFetching}
             pageSizeOptions={[10, 20]}
-            onPageChange={setPage}
+            onNext={cursorState.goNext}
+            onPrevious={cursorState.goPrevious}
+            onFirst={cursorState.reset}
             onPageSizeChange={(newSize) => {
               // Cap at <= 20
               setPageSize(Math.min(newSize, 20));
-              setPage(1);
+              cursorState.reset();
             }}
           />
         </div>

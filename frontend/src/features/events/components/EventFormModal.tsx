@@ -10,6 +10,7 @@ import {
   EVENT_TYPES,
   type EventPayload,
   type EventSummary,
+  type OrganizationLookupItem,
   type OrganizationSummary,
 } from "@/api";
 import { Button, ErrorBanner, Input, Modal, Select, Textarea } from "@/components/ui";
@@ -21,7 +22,7 @@ export interface EventFormModalProps {
   open: boolean;
   onClose: () => void;
   initial?: EventSummary;
-  organizations: readonly OrganizationSummary[];
+  organizations: readonly (Pick<OrganizationSummary, "organizationId" | "name" | "category"> | OrganizationLookupItem)[];
   managedOrgIds: readonly number[];
   isPlatformAdmin: boolean;
   isSubmitting: boolean;

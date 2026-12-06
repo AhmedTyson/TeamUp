@@ -14,16 +14,17 @@ import {
 import {
   Avatar,
   Button,
+  CursorPagination,
   DataTable,
   EmptyState,
   ErrorBanner,
   Input,
   Modal,
-  Pagination,
   SearchInput,
   StatusPill,
   type DataTableColumn,
 } from "@/components/ui";
+import { useCursorState } from "@/hooks/useCursorState";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { formatDateTime, formatRelativeExpiry } from "@/lib/formatters";
 import { AdminConsoleLayout } from "../components/AdminConsoleLayout";
@@ -46,7 +47,10 @@ export function AdminInvitationsPage() {
   const [statusFilter, setStatusFilter] = useState<InvitationStatus | "">(initialStatus);
   const [search, setSearch] = useState(searchParams.get("search") ?? "");
   const debouncedSearch = useDebouncedValue(search, 300);
-  const [page, setPage] = useState(1);
+  const cursorState = useCursorState(1);
+  const setPage = (next: number) => {
+    if (next <= 1) cursorState.reset();
+  };
   const [pageSize, setPageSize] = useState(20);
   const [cancelTarget, setCancelTarget] = useState<ProjectInvitationDto | null>(null);
   const [cancelReason, setCancelReason] = useState("");
@@ -62,7 +66,7 @@ export function AdminInvitationsPage() {
   const invitationsQuery = useAdminInvitationsQuery({
     status: statusFilter || undefined,
     search: debouncedSearch.trim() || undefined,
-    page,
+    ...cursorState.queryArgs,
     pageSize,
   });
 
@@ -247,6 +251,8 @@ export function AdminInvitationsPage() {
         data={invitationsQuery.data?.items ?? []}
         keyExtractor={(row) => row.invitationId}
         isLoading={invitationsQuery.isPending}
+        isFetching={invitationsQuery.isFetching}
+        stickyFirstColumn
         emptyState={
           <EmptyState
             icon={<MailOpen className="size-6" aria-hidden="true" />}
@@ -257,16 +263,23 @@ export function AdminInvitationsPage() {
       />
 
       {invitationsQuery.data && invitationsQuery.data.totalCount > 0 && (
-        <Pagination
-          page={invitationsQuery.data.page}
-          totalPages={invitationsQuery.data.totalPages}
-          totalCount={invitationsQuery.data.totalCount}
+        <CursorPagination
+          page={cursorState.page}
           pageSize={invitationsQuery.data.pageSize}
+          itemCount={invitationsQuery.data.items.length}
+          totalCount={invitationsQuery.data.totalCount}
+          hasNextPage={Boolean(invitationsQuery.data.hasNextPage)}
+          hasPreviousPage={Boolean(invitationsQuery.data.hasPreviousPage) || cursorState.page > 1}
+          nextCursor={invitationsQuery.data.nextCursor}
+          previousCursor={invitationsQuery.data.previousCursor}
+          isFetching={invitationsQuery.isFetching}
           pageSizeOptions={[10, 20, 50]}
-          onPageChange={setPage}
+          onNext={cursorState.goNext}
+          onPrevious={cursorState.goPrevious}
+          onFirst={cursorState.reset}
           onPageSizeChange={(nextSize) => {
             setPageSize(nextSize);
-            setPage(1);
+            cursorState.reset();
           }}
         />
       )}

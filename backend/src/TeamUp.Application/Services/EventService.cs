@@ -32,6 +32,9 @@ public sealed class EventService(
 
     #region Event Discovery & CRUD
 
+    private static bool IsPlatformAdmin(string? role) =>
+        string.Equals(role, nameof(UserRole.PlatformAdmin), StringComparison.OrdinalIgnoreCase);
+
     public Task<PagedResult<EventDto>> GetEventsAsync(
         string? search,
         int? organizationId,
@@ -40,8 +43,10 @@ public sealed class EventService(
         DateTime? from = null,
         DateTime? to = null,
         EventDeliveryMode? deliveryMode = null,
+        int actorStudentId = 0,
+        string? actorRole = null,
         CancellationToken ct = default) =>
-        QueryEventsCoreAsync(search, organizationId, page, type, from, to, deliveryMode, publicOnly: false, ct);
+        QueryEventsCoreAsync(search, organizationId, page, type, from, to, deliveryMode, publicOnly: false, actorStudentId, actorRole, ct);
 
     public Task<PagedResult<EventDto>> GetPublicEventsAsync(
         string? search,
@@ -52,7 +57,7 @@ public sealed class EventService(
         DateTime? to = null,
         EventDeliveryMode? deliveryMode = null,
         CancellationToken ct = default) =>
-        QueryEventsCoreAsync(search, organizationId, page, type, from, to, deliveryMode, publicOnly: true, ct);
+        QueryEventsCoreAsync(search, organizationId, page, type, from, to, deliveryMode, publicOnly: true, 0, null, ct);
 
     private async Task<PagedResult<EventDto>> QueryEventsCoreAsync(
         string? search,
@@ -63,11 +68,22 @@ public sealed class EventService(
         DateTime? to,
         EventDeliveryMode? deliveryMode,
         bool publicOnly,
+        int actorStudentId,
+        string? actorRole,
         CancellationToken ct)
     {
         var query = db.Events.AsNoTracking();
         if (publicOnly)
+        {
             query = query.Where(x => x.IsPublic);
+        }
+        else if (!IsPlatformAdmin(actorRole))
+        {
+            // SEC-08: Private events are strictly visible only to confirmed members of the hosting organization (and PlatformAdmin).
+            query = actorStudentId > 0
+                ? query.Where(x => x.IsPublic || db.OrganizationMembers.Any(m => m.OrganizationId == x.OrganizationId && m.StudentId == actorStudentId))
+                : query.Where(x => x.IsPublic);
+        }
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim();
@@ -84,14 +100,50 @@ public sealed class EventService(
         if (to.HasValue)
             query = query.Where(x => x.StartDate <= to.Value);
 
+        var pageSize = page.SafePageSize;
         var total = await query.CountAsync(ct);
-        var events = await query.OrderBy(x => x.StartDate).ThenBy(x => x.Title)
-            .Skip(page.Skip).Take(page.SafePageSize)
+        var useKeyset = page.HasCursor || page.SafePage == 1;
+        var isBackward = page.HasCursor && page.IsBackward;
+
+        if (page.HasCursor)
+        {
+            var (startDateUtc, cursorId) = KeysetCursorCodec.DecodeDateId(page.Cursor!);
+            query = isBackward
+                ? query.Where(x => x.StartDate < startDateUtc || (x.StartDate == startDateUtc && x.EventId < cursorId))
+                : query.Where(x => x.StartDate > startDateUtc || (x.StartDate == startDateUtc && x.EventId > cursorId));
+        }
+
+        var ordered = isBackward
+            ? query.OrderByDescending(x => x.StartDate).ThenByDescending(x => x.EventId)
+            : query.OrderBy(x => x.StartDate).ThenBy(x => x.EventId);
+
+        var events = await (useKeyset ? ordered.Take(pageSize + 1) : ordered.Skip(page.Skip).Take(pageSize))
             .Include(x => x.Organization)
             .Include(x => x.Unit)
             .Include(x => x.Sessions)
             .AsSplitQuery()
             .ToListAsync(ct);
+
+        string? nextCursor = null;
+        string? prevCursor = null;
+        bool hasNext;
+        bool hasPrev;
+
+        if (useKeyset)
+        {
+            (events, nextCursor, prevCursor, hasNext, hasPrev) = KeysetCursorCodec.FinalizeSlice(
+                events, pageSize, page.HasCursor, isBackward, x => KeysetCursorCodec.EncodeDateId(x.StartDate, x.EventId));
+        }
+        else
+        {
+            hasNext = page.Skip + events.Count < total;
+            hasPrev = page.SafePage > 1 && events.Count > 0;
+            nextCursor = hasNext && events.Count > 0 ? KeysetCursorCodec.EncodeDateId(events[^1].StartDate, events[^1].EventId) : null;
+            prevCursor = hasPrev ? KeysetCursorCodec.EncodeDateId(events[0].StartDate, events[0].EventId) : null;
+        }
+
+        if (events.Count == 0)
+            return new PagedResult<EventDto>([], page.SafePage, pageSize, total, nextCursor, prevCursor, hasNext, hasPrev);
 
         var ids = events.Select(x => x.EventId).ToArray();
         var counts = await db.EventRegistrations.AsNoTracking()
@@ -102,7 +154,7 @@ public sealed class EventService(
 
         // Mask MeetingUrl in list responses to prevent unauthorized link scraping
         var items = events.Select(x => ToEventDto(x, counts.GetValueOrDefault(x.EventId), exposeMeetingUrl: false)).ToList();
-        return new PagedResult<EventDto>(items, page.SafePage, page.SafePageSize, total);
+        return new PagedResult<EventDto>(items, page.SafePage, pageSize, total, nextCursor, prevCursor, hasNext, hasPrev);
     }
 
     public async Task<EventDto> GetEventByIdAsync(
@@ -115,11 +167,28 @@ public sealed class EventService(
             .FirstOrDefaultAsync(x => x.EventId == id, ct)
             ?? throw new NotFoundException($"Event with ID {id} was not found.");
 
+        await EnsureCanViewEventAsync(entity.IsPublic, entity.OrganizationId, actorStudentId, actorRole, ct);
+
         var count = await db.EventRegistrations.CountAsync(
             x => x.EventId == id && x.Status == RegistrationStatus.Confirmed, ct);
 
         var exposeMeetingUrl = await CanAccessMeetingUrlAsync(entity, actorStudentId, actorRole, ct);
         return ToEventDto(entity, count, exposeMeetingUrl);
+    }
+
+    private async Task EnsureCanViewEventAsync(
+        bool isPublic, int organizationId, int actorStudentId, string? actorRole, CancellationToken ct)
+    {
+        if (isPublic || IsPlatformAdmin(actorRole))
+            return;
+
+        if (actorStudentId > 0 && await db.OrganizationMembers.AsNoTracking()
+            .AnyAsync(m => m.OrganizationId == organizationId && m.StudentId == actorStudentId, ct))
+        {
+            return;
+        }
+
+        throw new ForbiddenException("This event is private to members of the hosting organization.");
     }
 
     public async Task<EventDto> GetPublicEventByIdAsync(int id, CancellationToken ct = default)
@@ -253,12 +322,20 @@ public sealed class EventService(
 
     #region Event Sessions
 
-    public async Task<IReadOnlyList<EventSessionDto>> GetSessionsAsync(int eventId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<EventSessionDto>> GetSessionsAsync(
+        int eventId, int actorStudentId = 0, string? actorRole = null, CancellationToken ct = default)
     {
-        if (!await db.Events.AnyAsync(x => x.EventId == eventId, ct))
-            throw new NotFoundException($"Event with ID {eventId} was not found.");
+        var ev = await db.Events.AsNoTracking()
+            .Where(x => x.EventId == eventId)
+            .Select(x => new { x.IsPublic, x.OrganizationId })
+            .FirstOrDefaultAsync(ct)
+            ?? throw new NotFoundException($"Event with ID {eventId} was not found.");
+
+        await EnsureCanViewEventAsync(ev.IsPublic, ev.OrganizationId, actorStudentId, actorRole, ct);
+
         return await db.EventSessions.AsNoTracking().Where(x => x.EventId == eventId)
             .OrderBy(x => x.SessionNo)
+            .Take(200)
             .Select(x => new EventSessionDto(x.SessionId, x.EventId, x.SessionNo, x.Title, x.StartTime, x.EndTime, x.Room))
             .ToListAsync(ct);
     }
@@ -329,15 +406,46 @@ public sealed class EventService(
         var query = db.EventRegistrations.AsNoTracking()
             .Where(r => r.StudentId == studentId && r.Status != RegistrationStatus.Cancelled);
 
+        var pageSize = page.SafePageSize;
         var total = await query.CountAsync(ct);
-        var regs = await query
-            .OrderByDescending(r => r.RegisteredAt)
-            .Skip(page.Skip).Take(page.SafePageSize)
+        var useKeyset = page.HasCursor || page.SafePage == 1;
+        var isBackward = page.HasCursor && page.IsBackward;
+
+        if (page.HasCursor)
+        {
+            var (regAtUtc, cursorEventId) = KeysetCursorCodec.DecodeDateId(page.Cursor!);
+            query = isBackward
+                ? query.Where(r => r.RegisteredAt > regAtUtc || (r.RegisteredAt == regAtUtc && r.EventId > cursorEventId))
+                : query.Where(r => r.RegisteredAt < regAtUtc || (r.RegisteredAt == regAtUtc && r.EventId < cursorEventId));
+        }
+
+        var ordered = isBackward
+            ? query.OrderBy(r => r.RegisteredAt).ThenBy(r => r.EventId)
+            : query.OrderByDescending(r => r.RegisteredAt).ThenByDescending(r => r.EventId);
+
+        var regs = await (useKeyset ? ordered.Take(pageSize + 1) : ordered.Skip(page.Skip).Take(pageSize))
             .Select(MyRegistrationProjection)
             .ToListAsync(ct);
 
+        string? nextCursor = null;
+        string? prevCursor = null;
+        bool hasNext;
+        bool hasPrev;
+        if (useKeyset)
+        {
+            (regs, nextCursor, prevCursor, hasNext, hasPrev) = KeysetCursorCodec.FinalizeSlice(
+                regs, pageSize, page.HasCursor, isBackward, x => KeysetCursorCodec.EncodeDateId(x.RegisteredAt, x.EventId));
+        }
+        else
+        {
+            hasNext = page.Skip + regs.Count < total;
+            hasPrev = page.SafePage > 1 && regs.Count > 0;
+            nextCursor = hasNext && regs.Count > 0 ? KeysetCursorCodec.EncodeDateId(regs[^1].RegisteredAt, regs[^1].EventId) : null;
+            prevCursor = hasPrev ? KeysetCursorCodec.EncodeDateId(regs[0].RegisteredAt, regs[0].EventId) : null;
+        }
+
         var items = await AttachAttendanceCountsAsync(studentId, regs, ct);
-        return new PagedResult<MyEventRegistrationDto>(items, page.SafePage, page.SafePageSize, total);
+        return new PagedResult<MyEventRegistrationDto>(items, page.SafePage, pageSize, total, nextCursor, prevCursor, hasNext, hasPrev);
     }
 
     // Single-event lookup for the event detail page. Paging the inbox list above must not break
@@ -423,7 +531,8 @@ public sealed class EventService(
 
         return await db.EventRegistrations.AsNoTracking()
             .Where(x => x.EventId == eventId && x.Status != RegistrationStatus.Cancelled)
-            .OrderBy(x => x.Status).ThenBy(x => x.RegisteredAt)
+            .OrderBy(x => x.Status).ThenBy(x => x.RegisteredAt).ThenBy(x => x.StudentId)
+            .Take(500)
             .Select(x => new EventRegistrationDto(x.EventId, x.StudentId,
                 x.Student.FirstName, x.Student.LastName, x.Student.Email, x.RegisteredAt, x.Status))
             .ToListAsync(ct);
@@ -441,6 +550,13 @@ public sealed class EventService(
                 throw new ConflictException("Registration is closed because this event has already ended.");
             var student = await db.Students.FirstOrDefaultAsync(x => x.StudentId == studentId, token)
                 ?? throw new NotFoundException($"Student with ID {studentId} was not found.");
+            if (!eventEntity.IsPublic
+                && student.Role != UserRole.PlatformAdmin
+                && !await db.OrganizationMembers.AsNoTracking()
+                    .AnyAsync(m => m.OrganizationId == eventEntity.OrganizationId && m.StudentId == studentId, token))
+            {
+                throw new ForbiddenException("This event is private to members of the hosting organization.");
+            }
             var existing = await db.EventRegistrations.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).FirstOrDefaultAsync(
                 x => x.EventId == eventId && x.StudentId == studentId, token);
             if (existing is not null && existing.DeletedAt is null && existing.Status != RegistrationStatus.Cancelled)
@@ -525,7 +641,8 @@ public sealed class EventService(
 
         return await db.SessionAttendances.AsNoTracking()
             .Where(x => x.SessionId == sessionId)
-            .OrderBy(x => x.CheckInTime)
+            .OrderBy(x => x.CheckInTime).ThenBy(x => x.StudentId)
+            .Take(500)
             .Select(x => new SessionAttendanceDto(
                 x.SessionId,
                 x.StudentId,

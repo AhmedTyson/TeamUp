@@ -21,9 +21,9 @@ import {
   Badge,
   Button,
   CoverImage,
+  CursorPagination,
   EmptyState,
   ErrorBanner,
-  Pagination,
   SearchInput,
   Select,
   SkeletonCard,
@@ -32,6 +32,7 @@ import {
 } from "@/components/ui";
 import { useAuth } from "@/features/auth/AuthContext";
 import { useUniversityCatalog } from "@/features/catalog/useUniversityCatalogFallback";
+import { useCursorState } from "@/hooks/useCursorState";
 import { formatDateTime } from "@/lib/formatters";
 import { OrganizationFormModal } from "../components/OrganizationFormModal";
 import { OrganizationMark } from "../components/OrganizationMark";
@@ -62,7 +63,7 @@ export function OrganizationsDirectoryPage() {
   const category = params.get("category") ?? "";
   const scopeFilter = params.get("scope") ?? "";
   const universityIdParam = params.get("universityId") ?? "";
-  const page = Math.max(1, Number(params.get("page") ?? 1) || 1);
+  const cursorState = useCursorState(1);
 
   const [searchDraft, setSearchDraft] = useState(searchParam);
   const [createOpen, setCreateOpen] = useState(false);
@@ -86,13 +87,13 @@ export function OrganizationsDirectoryPage() {
 
   const activeScopeSpec = SCOPE_FILTERS.find((s) => s.value === scopeFilter);
 
-  const { data, isLoading, isError, error, refetch } = useOrganizations({
+  const { data, isLoading, isFetching, isError, error, refetch } = useOrganizations({
     search: searchParam.trim() || undefined,
     category: category || undefined,
     scope: activeScopeSpec?.scope,
     recruitingOnly: activeScopeSpec?.recruitingOnly,
     universityId: universityIdParam ? Number(universityIdParam) : undefined,
-    page,
+    ...cursorState.queryArgs,
     pageSize: 9,
   });
   const mutations = useOrganizationMutations();
@@ -110,6 +111,7 @@ export function OrganizationsDirectoryPage() {
     if ((params.get(key) ?? "") === value) {
       return;
     }
+    cursorState.reset();
     const next = new URLSearchParams(params);
     if (value) {
       next.set(key, value);
@@ -327,13 +329,20 @@ export function OrganizationsDirectoryPage() {
           />
         )}
 
-        {data && data.totalPages > 1 && (
-          <Pagination
-            page={data.page}
-            totalPages={data.totalPages}
-            totalCount={data.totalCount}
+        {data && (data.hasNextPage || data.hasPreviousPage || data.totalPages > 1) && (
+          <CursorPagination
+            page={cursorState.page}
             pageSize={data.pageSize}
-            onPageChange={(nextPage) => updateFilter("page", String(nextPage))}
+            itemCount={data.items.length}
+            totalCount={data.totalCount}
+            hasNextPage={Boolean(data.hasNextPage)}
+            hasPreviousPage={Boolean(data.hasPreviousPage) || cursorState.page > 1}
+            nextCursor={data.nextCursor}
+            previousCursor={data.previousCursor}
+            isFetching={isFetching}
+            onNext={cursorState.goNext}
+            onPrevious={cursorState.goPrevious}
+            onFirst={cursorState.reset}
           />
         )}
       </section>

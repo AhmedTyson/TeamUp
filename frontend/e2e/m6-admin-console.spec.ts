@@ -40,6 +40,7 @@ test.describe("M6 PlatformAdmin Upgraded Console E2E", () => {
     await expect(
       page.getByRole("heading", { name: /Project Invitations Moderation/i }),
     ).toBeVisible();
+    await expect(page.locator("tbody tr td a").first()).toBeVisible();
     await capture(page, "12-admin-invitations-moderation.png");
 
     // 3. Role Governance with server-side role filter & self-row badge (/admin/roles)
@@ -55,6 +56,7 @@ test.describe("M6 PlatformAdmin Upgraded Console E2E", () => {
     await expect(page.getByRole("heading", { name: /Activity Log/i })).toBeVisible();
     await expect(page.getByRole("button", { name: /Export CSV/i })).toBeVisible();
     await expect(page.getByLabel(/From date/i)).toBeVisible();
+    await expect(page.getByRole("button", { name: /Inspect Diff/i }).first()).toBeVisible();
     await capture(page, "14-admin-audit-logs.png");
 
     // 5. Badges & XP Governance dedicated route (/admin/gamification)

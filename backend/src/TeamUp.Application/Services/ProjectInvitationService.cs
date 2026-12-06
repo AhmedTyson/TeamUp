@@ -562,6 +562,7 @@ public sealed class ProjectInvitationService(
         var rows = await query
             .OrderByDescending(i => i.CreatedAt)
             .ThenByDescending(i => i.InvitationId)
+            .Take(200)
             .Select(i => new
             {
                 i.InvitationId,

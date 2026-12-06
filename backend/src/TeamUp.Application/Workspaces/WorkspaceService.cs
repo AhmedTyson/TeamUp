@@ -45,7 +45,7 @@ public sealed class WorkspaceService(
     private const int DashboardNotificationTake = 15;
     private const int DashboardRegistrationsPageSize = 20;
     private const int DashboardProjectsPageSize = 4;
-    private const int OrgDashboardManagedPageSize = 50;
+    private const int OrgDashboardManagedPageSize = 100;
     private const int OrgDashboardEventsPageSize = 6;
 
     #region Event & Attendance Workspaces
@@ -167,7 +167,7 @@ public sealed class WorkspaceService(
         var registrations = await events.GetMyRegistrationsAsync(
             studentId, new PageRequest(1, DashboardRegistrationsPageSize), ct);
         var applications = await organizations.GetMyApplicationsAsync(studentId, ct);
-        var inbox = await notifications.GetNotificationsAsync(studentId, false, DashboardNotificationTake, ct);
+        var inbox = await notifications.GetNotificationsAsync(studentId, false, DashboardNotificationTake, cursor: null, ct: ct);
         var unread = await notifications.GetUnreadCountAsync(studentId, ct);
         var recruiting = await projects.GetProjectsAsync(
             null, nameof(ProjectStatus.Recruiting), null, new PageRequest(1, DashboardProjectsPageSize), ct);
@@ -202,12 +202,10 @@ public sealed class WorkspaceService(
         if (!isPlatformAdmin && adminOrgIds.Count == 0)
             return new OrgAdminDashboardDto([], null, [], emptyEvents);
 
-        var allOrgs = (await organizations.GetOrganizationsAsync(
-            null, null, new PageRequest(1, OrgDashboardManagedPageSize), ct: ct)).Items;
-
         var managedOrgs = isPlatformAdmin
-            ? allOrgs
-            : allOrgs.Where(o => adminOrgIds.Contains(o.OrganizationId)).ToList();
+            ? (await organizations.GetOrganizationsAsync(
+                null, null, new PageRequest(1, OrgDashboardManagedPageSize), ct: ct)).Items
+            : await organizations.GetOrganizationsByIdsAsync(adminOrgIds, ct);
 
         if (managedOrgs.Count == 0)
             return new OrgAdminDashboardDto([], null, [], emptyEvents);
@@ -218,7 +216,8 @@ public sealed class WorkspaceService(
 
         var applications = await organizations.GetApplicationsAsync(activeOrgId, actorStudentId, actorRole, ct);
         var hostedEvents = await events.GetEventsAsync(
-            null, activeOrgId, new PageRequest(1, OrgDashboardEventsPageSize), ct: ct);
+            null, activeOrgId, new PageRequest(1, OrgDashboardEventsPageSize),
+            actorStudentId: actorStudentId, actorRole: actorRole, ct: ct);
 
         return new OrgAdminDashboardDto(managedOrgs, activeOrgId, applications, hostedEvents);
     }

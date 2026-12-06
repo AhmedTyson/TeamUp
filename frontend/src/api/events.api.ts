@@ -73,6 +73,8 @@ export interface EventListParams extends Record<string, unknown> {
   to?: string;
   page?: number;
   pageSize?: number;
+  cursor?: string;
+  direction?: "next" | "prev";
 }
 
 export interface EventPayload {
@@ -141,10 +143,12 @@ export const eventsApi = {
     page = 1,
     pageSize = 20,
     signal?: AbortSignal,
+    cursor?: string,
+    direction?: "next" | "prev",
   ): Promise<PagedResult<MyEventRegistration>> {
     const response = await apiClient.get<ApiResponse<PagedResult<MyEventRegistration>>>(
       API_ENDPOINTS.events.myRegistrations,
-      { params: { page, pageSize }, signal },
+      { params: { page, pageSize, ...(cursor ? { cursor, direction } : {}) }, signal },
     );
     return unwrapApiResponse(response);
   },

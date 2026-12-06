@@ -3,6 +3,7 @@
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using System.Text;
 using TeamUp.Api.Controllers.Common;
 using TeamUp.Application.Common.Models;
@@ -42,6 +43,7 @@ public sealed class SessionAttendanceController(IEventService eventService) : Ba
     }
 
     [HttpPost("self-check-in")]
+    [EnableRateLimiting("checkin-policy")]
     [ProducesResponseType(typeof(BaseResponse<SessionAttendanceDto>), StatusCodes.Status201Created)]
     [ProducesConflict, ProducesNotFound]
     public async Task<IActionResult> SelfCheckIn([FromRoute] int id, [FromBody] SelfCheckInRequest request, CancellationToken ct)
@@ -60,6 +62,7 @@ public sealed class SessionAttendanceController(IEventService eventService) : Ba
     }
 
     [HttpGet("report")]
+    [EnableRateLimiting("export-policy")]
     [Produces("text/html")]
     [ProducesResponseType(typeof(string), StatusCodes.Status200OK)]
     [ProducesForbidden, ProducesNotFound]
@@ -70,6 +73,7 @@ public sealed class SessionAttendanceController(IEventService eventService) : Ba
     }
 
     [HttpGet("export.csv")]
+    [EnableRateLimiting("export-policy")]
     [Produces("text/csv")]
     [ProducesForbidden, ProducesNotFound]
     public async Task<IActionResult> ExportAttendanceCsv([FromRoute] int id, CancellationToken ct)

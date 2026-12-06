@@ -150,7 +150,8 @@ export function ProjectInvitationsTab({
             Team seat reservation meter
           </span>
           <span className="font-mono text-white/80 tabular-nums">
-            <strong className="text-emerald-300">{teamSize}</strong> members ·{" "}
+            <strong className="text-emerald-300">{teamSize}</strong>{" "}
+            {teamSize === 1 ? "member" : "members"} ·{" "}
             <strong className="text-amber-300">{activePendingCount}</strong> reserved ·{" "}
             <strong className="text-[#d3fb52]">{openSeats}</strong> open of {maxTeamSize}
           </span>

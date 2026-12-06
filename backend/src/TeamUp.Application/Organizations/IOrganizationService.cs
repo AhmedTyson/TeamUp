@@ -20,6 +20,12 @@ public interface IOrganizationService
     /// <summary>Distinct organization categories in use, most used first, so directory filters are data-driven.</summary>
     Task<IReadOnlyList<string>> GetOrganizationCategoriesAsync(CancellationToken ct = default);
 
+    /// <summary>Loads summary cards for an explicit set of organization IDs without arbitrary page truncation.</summary>
+    Task<IReadOnlyList<OrganizationSummaryDto>> GetOrganizationsByIdsAsync(IReadOnlyCollection<int> organizationIds, CancellationToken ct = default);
+
+    /// <summary>Lightweight bounded lookup list for filter dropdowns without loading descriptions or counts.</summary>
+    Task<IReadOnlyList<OrganizationLookupDto>> GetOrganizationLookupAsync(CancellationToken ct = default);
+
     Task<OrganizationDetailDto> GetOrganizationByIdAsync(int id, int viewerStudentId = 0, string? viewerRole = null, CancellationToken ct = default);
     Task<OrganizationDetailDto> GetPublicOrganizationByIdAsync(int id, CancellationToken ct = default);
     Task<OrganizationDetailDto> CreateOrganizationAsync(int creatorStudentId, CreateOrganizationRequest request, CancellationToken ct = default);
@@ -37,7 +43,8 @@ public interface IOrganizationService
 
     Task<OrganizationHierarchyDto> GetHierarchyAsync(
         int organizationId, bool includeEmails = true, int viewerStudentId = 0, string? viewerRole = null, CancellationToken ct = default);
-    Task<IReadOnlyList<OrganizationParticipantDto>> GetParticipantsAsync(int organizationId, CancellationToken ct = default);
+    Task<IReadOnlyList<OrganizationParticipantDto>> GetParticipantsAsync(
+        int organizationId, int actorStudentId = 0, string? actorRole = null, CancellationToken ct = default);
 
     Task<IReadOnlyList<MembershipApplicationDto>> GetMyApplicationsAsync(int studentId, CancellationToken ct = default);
     Task<IReadOnlyList<MembershipApplicationDto>> GetApplicationsAsync(int organizationId, int actorStudentId, string? actorRole, CancellationToken ct = default);

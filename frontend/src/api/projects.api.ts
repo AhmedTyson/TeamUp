@@ -89,6 +89,8 @@ export interface ProjectListParams {
   skillId?: number;
   page?: number;
   pageSize?: number;
+  cursor?: string;
+  direction?: "next" | "prev";
 }
 
 export interface CreateProjectPayload {

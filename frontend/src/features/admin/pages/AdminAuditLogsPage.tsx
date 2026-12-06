@@ -18,17 +18,18 @@ import { adminApi, type AuditLogItem } from "@/api";
 import {
   Badge,
   Button,
+  CursorPagination,
   DataTable,
   EmptyState,
   ErrorBanner,
   Input,
   Modal,
-  Pagination,
   SearchInput,
   Select,
   type DataTableColumn,
   type SelectOption,
 } from "@/components/ui";
+import { useCursorState } from "@/hooks/useCursorState";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { cn } from "@/lib/cn";
 import { triggerBlobDownload, triggerFileDownload } from "@/lib/downloadFile";
@@ -76,9 +77,11 @@ export function AdminAuditLogsPage() {
   const [searchInput, setSearchInput] = useState(searchParams.get("search") ?? "");
   const debouncedSearch = useDebouncedValue(searchInput, 300);
   const debouncedAction = useDebouncedValue(actionFilter, 250);
-  const [page, setPage] = useState(
-    Math.max(1, Number.parseInt(searchParams.get("page") ?? "1", 10) || 1),
-  );
+  const cursorState = useCursorState(1);
+  const page = cursorState.page;
+  const setPage = (next: number) => {
+    if (next <= 1) cursorState.reset();
+  };
   const [pageSize, setPageSize] = useState(20);
   const [selectedLog, setSelectedLog] = useState<AuditLogItem | null>(null);
   const [isExportingCsv, setIsExportingCsv] = useState(false);
@@ -147,7 +150,7 @@ export function AdminAuditLogsPage() {
 
   const auditLogsQuery = useAuditLogsQuery({
     ...filterParams,
-    page,
+    ...cursorState.queryArgs,
     pageSize,
   });
 
@@ -421,16 +424,23 @@ export function AdminAuditLogsPage() {
       />
 
       {auditLogsQuery.data && (
-        <Pagination
-          page={auditLogsQuery.data.page}
-          totalPages={auditLogsQuery.data.totalPages}
-          totalCount={auditLogsQuery.data.totalCount}
+        <CursorPagination
+          page={cursorState.page}
           pageSize={auditLogsQuery.data.pageSize}
+          itemCount={auditLogsQuery.data.items.length}
+          totalCount={auditLogsQuery.data.totalCount}
+          hasNextPage={Boolean(auditLogsQuery.data.hasNextPage)}
+          hasPreviousPage={Boolean(auditLogsQuery.data.hasPreviousPage) || cursorState.page > 1}
+          nextCursor={auditLogsQuery.data.nextCursor}
+          previousCursor={auditLogsQuery.data.previousCursor}
+          isFetching={auditLogsQuery.isFetching}
           pageSizeOptions={[10, 20, 50]}
-          onPageChange={setPage}
+          onNext={cursorState.goNext}
+          onPrevious={cursorState.goPrevious}
+          onFirst={cursorState.reset}
           onPageSizeChange={(nextSize) => {
             setPageSize(nextSize);
-            setPage(1);
+            cursorState.reset();
           }}
         />
       )}

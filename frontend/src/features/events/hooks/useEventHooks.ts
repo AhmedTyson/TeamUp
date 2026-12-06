@@ -2,7 +2,7 @@
  * @date 2026-11-24
  * @purpose TanStack Query hooks and mutations for events, sessions, gated registrations, gated attendance, and gamification sync.
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   attendanceApi,
   workspacesApi,
@@ -22,6 +22,7 @@ export function useEvents(params: EventListParams, enabled = true) {
     queryKey: [...queryKeys.events.list(params), isAuthenticated],
     queryFn: ({ signal }) =>
       isAuthenticated ? eventsApi.list(params, signal) : eventsApi.publicList(params, signal),
+    placeholderData: keepPreviousData,
     enabled,
   });
 }

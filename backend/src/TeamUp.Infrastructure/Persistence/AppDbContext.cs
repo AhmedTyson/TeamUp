@@ -53,6 +53,31 @@ public class AppDbContext(
 
     #region Domain Event Dispatching
 
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        var addedScoreTxs = ChangeTracker
+            .Entries<ScoreTransaction>()
+            .Where(e => e.State == EntityState.Added)
+            .Select(e => e.Entity)
+            .ToList();
+
+        var result = base.SaveChanges(acceptAllChangesOnSuccess);
+        if (addedScoreTxs.Count > 0)
+        {
+            foreach (var group in addedScoreTxs.GroupBy(t => t.StudentId))
+            {
+                var delta = group.Sum(t => (long)t.Points);
+                if (delta == 0) continue;
+                var sid = group.Key;
+                Students.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                    .Where(s => s.StudentId == sid)
+                    .ExecuteUpdate(s => s.SetProperty(x => x.TotalPoints, x => x.TotalPoints + delta));
+                SyncTrackedStudentTotalPoints(sid, delta);
+            }
+        }
+        return result;
+    }
+
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         var domainEntities = ChangeTracker
@@ -67,7 +92,27 @@ public class AppDbContext(
 
         domainEntities.ForEach(x => x.ClearDomainEvents());
 
+        var addedScoreTxs = ChangeTracker
+            .Entries<ScoreTransaction>()
+            .Where(e => e.State == EntityState.Added)
+            .Select(e => e.Entity)
+            .ToList();
+
         var result = await base.SaveChangesAsync(cancellationToken);
+
+        if (addedScoreTxs.Count > 0)
+        {
+            foreach (var group in addedScoreTxs.GroupBy(t => t.StudentId))
+            {
+                var delta = group.Sum(t => (long)t.Points);
+                if (delta == 0) continue;
+                var sid = group.Key;
+                await Students.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                    .Where(s => s.StudentId == sid)
+                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.TotalPoints, x => x.TotalPoints + delta), cancellationToken);
+                SyncTrackedStudentTotalPoints(sid, delta);
+            }
+        }
 
         if (dispatcher is not null && domainEvents.Count > 0)
         {
@@ -82,6 +127,16 @@ public class AppDbContext(
         }
 
         return result;
+    }
+
+    private void SyncTrackedStudentTotalPoints(int studentId, long delta)
+    {
+        var tracked = ChangeTracker.Entries<Student>().FirstOrDefault(e => e.Entity.StudentId == studentId);
+        if (tracked is null) return;
+        var next = tracked.Entity.TotalPoints + delta;
+        tracked.Entity.TotalPoints = next;
+        tracked.Property(x => x.TotalPoints).OriginalValue = next;
+        tracked.Property(x => x.TotalPoints).IsModified = false;
     }
 
     public void BeginDeferringDomainEvents() => _deferDomainEvents = true;
@@ -137,6 +192,24 @@ public class AppDbContext(
             if (typeof(ISoftDelete).IsAssignableFrom(entity.ClrType))
             {
                 modelBuilder.Entity(entity.ClrType).HasQueryFilter(QueryFilterNames.SoftDelete, SoftDeleteFilter(entity.ClrType));
+            }
+
+            // PDF-01: Normalize every DateTime/DateTime? as DateTimeKind.Utc on read so SQL Server datetime2 emits ISO-8601 "...Z".
+            var utcConverter = new ValueConverter<DateTime, DateTime>(
+                v => v.Kind == DateTimeKind.Local ? v.ToUniversalTime() : DateTime.SpecifyKind(v, DateTimeKind.Utc),
+                v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+            var nullableUtcConverter = new ValueConverter<DateTime?, DateTime?>(
+                v => v.HasValue
+                    ? (v.Value.Kind == DateTimeKind.Local ? v.Value.ToUniversalTime() : DateTime.SpecifyKind(v.Value, DateTimeKind.Utc))
+                    : null,
+                v => v.HasValue ? DateTime.SpecifyKind(v.Value, DateTimeKind.Utc) : null);
+
+            foreach (var dtProp in entity.GetProperties().ToList())
+            {
+                if (dtProp.ClrType == typeof(DateTime))
+                    dtProp.SetValueConverter(utcConverter);
+                else if (dtProp.ClrType == typeof(DateTime?))
+                    dtProp.SetValueConverter(nullableUtcConverter);
             }
 
             // Enums are stored as readable strings, guarded by a CHECK constraint.

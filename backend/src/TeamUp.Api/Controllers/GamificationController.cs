@@ -27,12 +27,14 @@ public sealed class GamificationController(IGamificationService gamificationServ
         [FromRoute] int id,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
+        [FromQuery] string? cursor = null,
+        [FromQuery] string? direction = null,
         CancellationToken ct = default)
     {
         if (CurrentStudentId != id && !User.IsInRole("PlatformAdmin"))
             return Forbid();
 
-        var result = await gamificationService.GetScoreTransactionsAsync(id, new PageRequest(page, pageSize), ct);
+        var result = await gamificationService.GetScoreTransactionsAsync(id, new PageRequest(page, pageSize, cursor, direction), ct);
         return OkResponse(result);
     }
 
@@ -42,7 +44,9 @@ public sealed class GamificationController(IGamificationService gamificationServ
     [ProducesForbidden, ProducesNotFound]
     public async Task<IActionResult> AddScoreTransaction([FromBody] CreateScoreTransactionRequest request, CancellationToken ct)
     {
-        var result = await gamificationService.AddScoreTransactionAsync(request.StudentId, request.Points, request.Reason, request.SourceType, ct);
+        // SEC-07: Admin endpoint always records Manual source type so synthetic adjustments cannot spoof EventAttendance/TaskCompleted history.
+        var result = await gamificationService.AddScoreTransactionAsync(
+            request.StudentId, request.Points, request.Reason, Domain.Enums.ScoreSourceType.Manual, ct);
         return CreatedResponse(result, "Score transaction created successfully.");
     }
 
@@ -51,9 +55,11 @@ public sealed class GamificationController(IGamificationService gamificationServ
     public async Task<IActionResult> GetLeaderboard(
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
+        [FromQuery] string? cursor = null,
+        [FromQuery] string? direction = null,
         CancellationToken ct = default)
     {
-        var result = await gamificationService.GetLeaderboardAsync(new PageRequest(page, pageSize), ct);
+        var result = await gamificationService.GetLeaderboardAsync(new PageRequest(page, pageSize, cursor, direction), ct);
         return OkResponse(result);
     }
 }

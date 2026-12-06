@@ -53,28 +53,60 @@ public sealed class GamificationService(
 
     public async Task<StudentScoreDto> GetStudentScoreAsync(int studentId, CancellationToken ct = default)
     {
-        var studentExists = await db.Students.AnyAsync(s => s.StudentId == studentId, ct);
-        if (!studentExists)
-            throw new NotFoundException($"Student with ID {studentId} was not found.");
+        var studentRow = await db.Students.AsNoTracking()
+            .Where(s => s.StudentId == studentId)
+            .Select(s => new { s.TotalPoints })
+            .FirstOrDefaultAsync(ct)
+            ?? throw new NotFoundException($"Student with ID {studentId} was not found.");
 
-        var totalPoints = await db.ScoreTransactions
-            .Where(t => t.StudentId == studentId)
-            .SumAsync(t => (int?)t.Points, ct) ?? 0;
-
-        return CalculateLevelMetrics(studentId, totalPoints);
+        var clamped = (int)Math.Clamp(studentRow.TotalPoints, int.MinValue, int.MaxValue);
+        return CalculateLevelMetrics(studentId, clamped);
     }
 
     public async Task<PagedResult<ScoreTransactionDto>> GetScoreTransactionsAsync(int studentId, PageRequest page, CancellationToken ct = default)
     {
-        var studentExists = await db.Students.AnyAsync(s => s.StudentId == studentId, ct);
+        var studentExists = await db.Students.AsNoTracking().AnyAsync(s => s.StudentId == studentId, ct);
         if (!studentExists)
             throw new NotFoundException($"Student with ID {studentId} was not found.");
 
         var query = db.ScoreTransactions.AsNoTracking().Where(t => t.StudentId == studentId);
+        var pageSize = page.SafePageSize;
         var total = await query.CountAsync(ct);
 
-        var items = await query.OrderByDescending(t => t.CreatedAt)
-            .Skip(page.Skip).Take(page.SafePageSize)
+        if (page.HasCursor || page.SafePage == 1)
+        {
+            var isBackward = page.HasCursor && page.IsBackward;
+            if (page.HasCursor)
+            {
+                var (ts, id) = KeysetCursorCodec.DecodeDateId(page.Cursor!);
+                query = isBackward
+                    ? query.Where(t => t.CreatedAt > ts || (t.CreatedAt == ts && t.TransactionId > id))
+                    : query.Where(t => t.CreatedAt < ts || (t.CreatedAt == ts && t.TransactionId < id));
+            }
+
+            var ordered = isBackward
+                ? query.OrderBy(t => t.CreatedAt).ThenBy(t => t.TransactionId)
+                : query.OrderByDescending(t => t.CreatedAt).ThenByDescending(t => t.TransactionId);
+
+            var raw = await ordered.Take(pageSize + 1)
+                .Select(t => new ScoreTransactionDto(
+                    t.TransactionId,
+                    t.StudentId,
+                    t.Points,
+                    t.Reason,
+                    t.SourceType,
+                    t.CreatedAt))
+                .ToListAsync(ct);
+
+            var (slice, next, prev, hasNext, hasPrev) = KeysetCursorCodec.FinalizeSlice(
+                raw, pageSize, page.HasCursor, isBackward, x => KeysetCursorCodec.EncodeDateId(x.CreatedAt, x.TransactionId));
+            return new PagedResult<ScoreTransactionDto>(slice, page.SafePage, pageSize, total, next, prev, hasNext, hasPrev);
+        }
+
+        var items = await query
+            .OrderByDescending(t => t.CreatedAt)
+            .ThenByDescending(t => t.TransactionId)
+            .Skip(page.Skip).Take(pageSize)
             .Select(t => new ScoreTransactionDto(
                 t.TransactionId,
                 t.StudentId,
@@ -84,12 +116,22 @@ public sealed class GamificationService(
                 t.CreatedAt))
             .ToListAsync(ct);
 
-        return new PagedResult<ScoreTransactionDto>(items, page.SafePage, page.SafePageSize, total);
+        var hasNextLegacy = page.Skip + items.Count < total;
+        var hasPrevLegacy = page.SafePage > 1 && items.Count > 0;
+        return new PagedResult<ScoreTransactionDto>(
+            items, page.SafePage, pageSize, total,
+            hasNextLegacy && items.Count > 0 ? KeysetCursorCodec.EncodeDateId(items[^1].CreatedAt, items[^1].TransactionId) : null,
+            hasPrevLegacy ? KeysetCursorCodec.EncodeDateId(items[0].CreatedAt, items[0].TransactionId) : null,
+            hasNextLegacy, hasPrevLegacy);
     }
 
     public async Task<ScoreTransactionDto> AddScoreTransactionAsync(
         int studentId, int points, string reason, ScoreSourceType sourceType = ScoreSourceType.Manual, CancellationToken ct = default)
     {
+        // SEC-07: Bound single manual transaction magnitude to prevent integer overflow or leaderboard corruption.
+        if (points == 0 || points < -10_000 || points > 10_000)
+            throw new BadRequestException("Score adjustment points must be non-zero and between -10,000 and 10,000.");
+
         var studentExists = await db.Students.AnyAsync(s => s.StudentId == studentId, ct);
         if (!studentExists)
             throw new NotFoundException($"Student with ID {studentId} was not found.");
@@ -106,7 +148,7 @@ public sealed class GamificationService(
         db.ScoreTransactions.Add(tx);
         await db.SaveChangesAsync(ct);
 
-        if (sourceType == ScoreSourceType.Manual && auditLog is not null)
+        if (auditLog is not null)
         {
             await auditLog.RecordAsync(
                 "ManualScoreAdjusted",
@@ -133,12 +175,25 @@ public sealed class GamificationService(
     {
         var safePageSize = Math.Clamp(page.PageSize, 1, 50);
         var safePage = Math.Max(1, page.Page);
-        var skip = (safePage - 1) * safePageSize;
-
         var total = await db.Students.AsNoTracking().CountAsync(ct);
+        var useKeyset = page.HasCursor || safePage == 1;
+        var isBackward = page.HasCursor && page.IsBackward;
 
-        var scored = await db.Students
-            .AsNoTracking()
+        var query = db.Students.AsNoTracking();
+        if (page.HasCursor)
+        {
+            var (pts, id) = KeysetCursorCodec.DecodeLongId(page.Cursor!);
+            query = isBackward
+                ? query.Where(s => s.TotalPoints > pts || (s.TotalPoints == pts && s.StudentId < id))
+                : query.Where(s => s.TotalPoints < pts || (s.TotalPoints == pts && s.StudentId > id));
+        }
+
+        var ordered = isBackward
+            ? query.OrderBy(s => s.TotalPoints).ThenByDescending(s => s.StudentId)
+            : query.OrderByDescending(s => s.TotalPoints).ThenBy(s => s.StudentId);
+
+        var skip = (int)Math.Min((long)(safePage - 1) * safePageSize, int.MaxValue);
+        var projected = (useKeyset ? ordered.Take(safePageSize + 1) : ordered.Skip(skip).Take(safePageSize))
             .Select(s => new
             {
                 s.StudentId,
@@ -150,35 +205,57 @@ public sealed class GamificationService(
                 FacultyName = s.Faculty != null ? s.Faculty.Name : null,
                 UniversityName = s.Faculty != null ? s.Faculty.University.Name : null,
                 PhotoUrl = s.Profile != null ? s.Profile.PhotoUrl : null,
-                TotalPoints = db.ScoreTransactions
-                    .Where(t => t.StudentId == s.StudentId)
-                    .Sum(t => (int?)t.Points) ?? 0
-            })
-            .OrderByDescending(x => x.TotalPoints)
-            .ThenBy(x => x.StudentId)
-            .Skip(skip)
-            .Take(safePageSize)
-            .ToListAsync(ct);
+                s.TotalPoints
+            });
+
+        var scored = await projected.ToListAsync(ct);
+        string? nextCursor = null;
+        string? prevCursor = null;
+        bool hasNext;
+        bool hasPrev;
+
+        if (useKeyset)
+        {
+            (scored, nextCursor, prevCursor, hasNext, hasPrev) = KeysetCursorCodec.FinalizeSlice(
+                scored, safePageSize, page.HasCursor, isBackward, x => KeysetCursorCodec.EncodeLongId(x.TotalPoints, x.StudentId));
+        }
+        else
+        {
+            hasNext = skip + scored.Count < total;
+            hasPrev = safePage > 1 && scored.Count > 0;
+            nextCursor = hasNext && scored.Count > 0 ? KeysetCursorCodec.EncodeLongId(scored[^1].TotalPoints, scored[^1].StudentId) : null;
+            prevCursor = hasPrev ? KeysetCursorCodec.EncodeLongId(scored[0].TotalPoints, scored[0].StudentId) : null;
+        }
+
+        var rankOffset = skip;
+        if (page.HasCursor && scored.Count > 0)
+        {
+            var first = scored[0];
+            rankOffset = await db.Students.AsNoTracking().CountAsync(
+                s => s.TotalPoints > first.TotalPoints
+                    || (s.TotalPoints == first.TotalPoints && s.StudentId < first.StudentId), ct);
+        }
 
         var entries = scored
             .Select((row, index) =>
             {
-                var metrics = CalculateLevelMetrics(row.StudentId, row.TotalPoints);
+                var ptsInt = (int)Math.Clamp(row.TotalPoints, int.MinValue, int.MaxValue);
+                var metrics = CalculateLevelMetrics(row.StudentId, ptsInt);
                 return new LeaderboardEntryDto(
-                    Rank: skip + index + 1,
+                    Rank: rankOffset + index + 1,
                     row.StudentId,
                     row.FirstName,
                     row.LastName,
                     row.FacultyName ?? AffiliationFormatting.FormatAffiliationLabel(row.AffiliationType),
                     row.UniversityName ?? (string.IsNullOrWhiteSpace(row.City) ? "Egypt Open Community" : $"{row.City} Community"),
-                    row.TotalPoints,
+                    ptsInt,
                     metrics.Level,
                     row.PhotoUrl,
                     row.IsEmailVerified);
             })
             .ToList();
 
-        return new PagedResult<LeaderboardEntryDto>(entries, safePage, safePageSize, total);
+        return new PagedResult<LeaderboardEntryDto>(entries, safePage, safePageSize, total, nextCursor, prevCursor, hasNext, hasPrev);
     }
 
     #endregion

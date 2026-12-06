@@ -25,6 +25,13 @@ public sealed class OrganizationAuthorizationService(IAppDbContext db) : IOrgani
 {
     #region Membership Role Checks
 
+    private static readonly char[] RoleTokenSeparators = [' ', '-', '/', '_', '.', ','];
+
+    private static bool IsHrRoleToken(string? role) =>
+        !string.IsNullOrWhiteSpace(role)
+        && role.Split(RoleTokenSeparators, StringSplitOptions.RemoveEmptyEntries)
+            .Any(token => token.Equals("HR", StringComparison.OrdinalIgnoreCase));
+
     private static bool IsPlatformAdmin(string? role) =>
         string.Equals(role, nameof(UserRole.PlatformAdmin), StringComparison.OrdinalIgnoreCase);
 
@@ -166,7 +173,7 @@ public sealed class OrganizationAuthorizationService(IAppDbContext db) : IOrgani
             return false;
 
         var isHrLeader = string.Equals(membership.Unit?.Code, "HR", StringComparison.OrdinalIgnoreCase)
-            || membership.Role.Contains("HR", StringComparison.OrdinalIgnoreCase);
+            || IsHrRoleToken(membership.Role);
         if (isHrLeader)
             return true;
 
@@ -210,7 +217,7 @@ public sealed class OrganizationAuthorizationService(IAppDbContext db) : IOrgani
             throw new ForbiddenException("Only High Board, HR leadership, or committee heads can review recruitment applications.");
 
         var isHrLeader = string.Equals(membership.Unit?.Code, "HR", StringComparison.OrdinalIgnoreCase)
-            || membership.Role.Contains("HR", StringComparison.OrdinalIgnoreCase);
+            || IsHrRoleToken(membership.Role);
         if (isHrLeader)
             return (false, true, membership.OrganizationUnitId);
 

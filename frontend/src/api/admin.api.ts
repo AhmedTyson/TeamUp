@@ -59,6 +59,8 @@ export interface AdminInvitationQueryParams extends Record<string, unknown> {
   search?: string;
   page?: number;
   pageSize?: number;
+  cursor?: string;
+  direction?: "next" | "prev";
 }
 
 export interface OrganizationRequestQueryParams extends Record<string, unknown> {
@@ -66,6 +68,8 @@ export interface OrganizationRequestQueryParams extends Record<string, unknown> 
   search?: string;
   page?: number;
   pageSize?: number;
+  cursor?: string;
+  direction?: "next" | "prev";
 }
 
 export interface UpdateUserRolePayload {
@@ -102,6 +106,8 @@ export interface AuditLogQueryParams {
   search?: string;
   page?: number;
   pageSize?: number;
+  cursor?: string;
+  direction?: "next" | "prev";
 }
 
 export interface AdminStudentDirectoryItem {
@@ -126,6 +132,8 @@ export interface AdminStudentSearchParams {
   role?: UserRole;
   page?: number;
   pageSize?: number;
+  cursor?: string;
+  direction?: "next" | "prev";
 }
 
 export interface CampusNewsItem {
