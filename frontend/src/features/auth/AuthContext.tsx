@@ -15,6 +15,7 @@ import {
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
+  ApiClientError,
   authApi,
   authClientEvents,
   USER_ROLES,
@@ -23,6 +24,7 @@ import {
   type LoginPayload,
   type RegisterPayload,
 } from "@/api";
+import { env } from "@/lib/env";
 import { decodeJwtPayload, type DecodedJwtClaims } from "@/lib/jwt";
 import { queryKeys } from "@/lib/queryKeys";
 import { tokenStorage } from "@/lib/tokenStorage";
@@ -106,6 +108,9 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
     queryClient.clear();
   }, [queryClient]);
 
+  const isTransientServerOrNetworkError = (err: unknown): boolean =>
+    err instanceof ApiClientError && (err.statusCode === 0 || err.statusCode >= 500);
+
   const refreshSession = useCallback(async () => {
     const accessToken = tokenStorage.getAccessToken();
     const refreshToken = tokenStorage.getRefreshToken();
@@ -117,19 +122,22 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
       return;
     }
 
-    setIsLoading(true);
+    // Avoid blanking out mounted protected routes when revalidating an already-loaded user in the background.
+    setIsLoading((prev) => (user === null ? true : prev));
     try {
       const student = await authApi.getCurrentStudent();
       const latestAccessToken = tokenStorage.getAccessToken();
       setClaims(decodeJwtPayload(latestAccessToken));
       setUser(student);
       queryClient.setQueryData(queryKeys.auth.me, student);
-    } catch {
-      clearLocalSession();
+    } catch (err: unknown) {
+      if (!isTransientServerOrNetworkError(err)) {
+        clearLocalSession();
+      }
     } finally {
       setIsLoading(false);
     }
-  }, [clearLocalSession, queryClient]);
+  }, [clearLocalSession, queryClient, user]);
 
   // Hydrate authenticated session on initial mount if stored tokens exist
   useEffect(() => {
@@ -157,11 +165,14 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
         setUser(student);
         queryClient.setQueryData(queryKeys.auth.me, student);
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (!active || controller.signal.aborted) {
           return;
         }
-        clearLocalSession();
+        // Keep stored tokens if the backend is waking from IIS cold start or temporarily unreachable.
+        if (!isTransientServerOrNetworkError(err)) {
+          clearLocalSession();
+        }
       })
       .finally(() => {
         if (active) {
@@ -174,6 +185,59 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
       controller.abort();
     };
   }, [clearLocalSession, hasInitialUserOverride, queryClient]);
+
+  // Proactively wake the backend & silently refresh near-expiry JWTs when returning to an idle browser tab.
+  useEffect(() => {
+    if (hasInitialUserOverride || import.meta.env.VITEST) {
+      return;
+    }
+
+    let hiddenSince: number | null = null;
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        hiddenSince = Date.now();
+        return;
+      }
+      if (document.visibilityState !== "visible") {
+        return;
+      }
+
+      const idleMs = hiddenSince !== null ? Date.now() - hiddenSince : 0;
+      hiddenSince = null;
+
+      // After 8+ minutes idle, send a lightweight zero-DB /health/live ping to wake sleeping IIS workers immediately.
+      if (idleMs >= 8 * 60_000 && typeof fetch === "function") {
+        const base = env.apiBaseUrl.trim().replace(/\/+$/, "");
+        void fetch(`${base}/health/live`, { method: "GET", cache: "no-store" }).catch(() => undefined);
+      }
+
+      const accessToken = tokenStorage.getAccessToken();
+      const refreshToken = tokenStorage.getRefreshToken();
+      if (!refreshToken) {
+        return;
+      }
+
+      const decoded = decodeJwtPayload(accessToken);
+      const nowSeconds = Math.floor(Date.now() / 1000);
+      const expiresSoon = !decoded?.exp || decoded.exp - nowSeconds <= 90;
+
+      if (expiresSoon || idleMs >= 10 * 60_000) {
+        void authApi
+          .getCurrentStudent()
+          .then((student) => {
+            setClaims(decodeJwtPayload(tokenStorage.getAccessToken()));
+            setUser(student);
+            queryClient.setQueryData(queryKeys.auth.me, student);
+          })
+          .catch(() => undefined);
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [hasInitialUserOverride, queryClient]);
 
   // Keep decoded JWT claims & redirect behavior synced with Axios silent refresh events and sibling browser tabs.
   useEffect(() => {

@@ -212,7 +212,8 @@ export function createApiClient(
 
   const instance = axios.create({
     baseURL,
-    timeout: 15_000,
+    // 35s tolerates MonsterASP.NET free-tier IIS cold-starts after 20-minute idle sleep without hanging users.
+    timeout: 35_000,
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
@@ -253,7 +254,7 @@ export function createApiClient(
         { refreshToken: tokenToSend },
         {
           baseURL,
-          timeout: 15_000,
+          timeout: 35_000,
           adapter: instance.defaults.adapter,
           headers: {
             "Content-Type": "application/json",
@@ -271,7 +272,25 @@ export function createApiClient(
     };
 
     if (typeof navigator !== "undefined" && navigator.locks && typeof navigator.locks.request === "function") {
-      return navigator.locks.request("teamup-token-refresh", run);
+      // Bound lock acquisition wait with AbortController so a browser-frozen sibling tab can never deadlock refreshes.
+      const lockAbort = new AbortController();
+      const lockTimer = globalThis.setTimeout(() => lockAbort.abort(), 20_000);
+      try {
+        return await navigator.locks.request(
+          "teamup-token-refresh",
+          { signal: lockAbort.signal },
+          async () => {
+            globalThis.clearTimeout(lockTimer);
+            return run();
+          },
+        );
+      } catch (err: unknown) {
+        globalThis.clearTimeout(lockTimer);
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return run();
+        }
+        throw err;
+      }
     }
     return run();
   };
